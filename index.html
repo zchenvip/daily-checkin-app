@@ -258,6 +258,13 @@
     display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px;
     border-top: 1px solid var(--border);
   }
+  .row-del-btn {
+    background: none; border: 1px solid transparent; border-radius: 8px;
+    cursor: pointer; font-size: 1em; padding: 4px 8px; line-height: 1;
+    opacity: 0.55; transition: all 0.15s;
+  }
+  .row-del-btn:hover { opacity: 1; background: #fee2e2; border-color: #fca5a5; transform: scale(1.12); }
+  .row-del-btn:active { transform: scale(0.95); }
   .btn {
     background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
     color: white; border: none;
@@ -551,7 +558,10 @@
     border-radius: 10px;
     display: block;
     box-shadow: 0 4px 14px rgba(157,23,77,0.15);
+    cursor: zoom-in;
+    transition: opacity 0.15s;
   }
+  .photo-preview img:hover { opacity: 0.92; }
   .photo-preview .photo-actions {
     position: absolute; top: 8px; right: 8px;
     display: flex; gap: 6px;
@@ -929,8 +939,7 @@
         </table>
       </div>
       <div class="edit-toolbar">
-        <button class="btn row-add" onclick="addScheduleRow()">+ 加一行</button>
-        <button class="btn row-del" onclick="deleteScheduleRow()">− 删最后一行</button>
+        <button class="btn row-add" onclick="addScheduleRow()">➕ 添加时间段</button>
         <button class="btn ghost" onclick="editTimeRow()">✏️ 改时间段时间</button>
         <button class="btn ghost" onclick="copyWeekFrom(0)">📋 从周一复制</button>
         <button class="btn ghost warn" onclick="confirmResetWeek()">↩️ 还原本周默认</button>
@@ -1094,6 +1103,12 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
+<div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
+  <img id="lightboxImg" src="" alt="大图" style="max-width:96vw; max-height:96vh; object-fit:contain; border-radius:8px; box-shadow:0 12px 48px rgba(0,0,0,0.5);">
+  <div style="position:absolute; top:14px; right:18px; color:#fff; font-size:26px; line-height:1; opacity:0.8;">✕</div>
+</div>
 
 <script>
 /* ===== 最早注入：日期 + DOM 就绪时把 type=date 填好 ===== */
@@ -1495,15 +1510,23 @@ function renderScheduleEditor() {
 
   // 表头
   const headRow = tbody.closest('table').querySelector('thead tr');
-  headRow.innerHTML = `<th style="width:130px;">时间段</th><th>内容 —— ${DAY_NAMES[currentEditWeek]}</th>`;
+  headRow.innerHTML = `<th style="width:130px;">时间段</th><th>内容 —— ${DAY_NAMES[currentEditWeek]}</th><th style="width:52px;">操作</th>`;
 
   blocks.forEach((b, idx) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <th><span contenteditable="true" data-w="${currentEditWeek}" data-i="${idx}" data-k="time" style="padding:2px 6px;">${escapeHtml(b.time)}</span></th>
       <td><span contenteditable="true" data-w="${currentEditWeek}" data-i="${idx}" data-k="content" style="display:block; min-height:28px; padding:3px 6px;">${escapeHtml(b.content)}</span></td>
+      <td style="text-align:center;"><button class="row-del-btn" data-del-row="${idx}" title="删除这一行">🗑</button></td>
     `;
     tbody.appendChild(tr);
+  });
+
+  // 绑定单行删除
+  tbody.querySelectorAll('[data-del-row]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      deleteScheduleRow(+btn.dataset.delRow);
+    });
   });
 
   // 绑定事件
@@ -1531,17 +1554,21 @@ document.addEventListener('click', (e) => {
 });
 
 function addScheduleRow() {
-  const time = prompt('新时间段（如 22:20-23:00）：', '22:20-23:00');
-  if (!time) return;
   if (!state.scheduleTemplates[currentEditWeek]) state.scheduleTemplates[currentEditWeek] = [];
-  state.scheduleTemplates[currentEditWeek].push({ time, content: '' });
+  // 直接加空行，时间/内容都在行内点着改
+  state.scheduleTemplates[currentEditWeek].push({ time: '', content: '' });
   autoSave(); renderAll();
+  // 滚到新行方便编辑
+  const tbody = document.getElementById('scheduleBody');
+  if (tbody && tbody.lastElementChild) tbody.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
-function deleteScheduleRow() {
+function deleteScheduleRow(idx) {
   const arr = state.scheduleTemplates[currentEditWeek];
-  if (!arr || arr.length <= 1) return;
-  if (!confirm('确定删除最后一行？')) return;
-  arr.pop(); autoSave(); renderAll();
+  if (!arr || !arr[idx]) return;
+  const label = (arr[idx].time || '（无时间）') + ' ' + (arr[idx].content || '（空行）');
+  if (!confirm('删除这一行？\n' + label.trim())) return;
+  arr.splice(idx, 1);
+  autoSave(); renderAll();
 }
 function editTimeRow() {
   const idxStr = prompt('要修改第几行？（从 1 开始）', '1');
@@ -1665,12 +1692,12 @@ function renderPhotoArea(day) {
   const dateStr = day.photoDate || '';
   area.innerHTML = `
     <div class="photo-preview">
-      <img src="${day.photo}" alt="当日照片" onclick="window.open('${day.photo}','_blank')">
+      <img src="${day.photo}" alt="当日照片" data-lightbox="1">
       <div class="photo-actions">
         <button data-photo-trigger="upload">🔄 换一张</button>
         <button data-photo-trigger="remove">🗑️ 删除</button>
       </div>
-      <div class="photo-info">${sizeKB} KB · ${dateStr}</div>
+      <div class="photo-info">${sizeKB} KB · ${dateStr} · 点图片看大图</div>
     </div>`;
 }
 
@@ -1679,7 +1706,7 @@ function handlePhoto(input) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function(e) {
-    compressImage(e.target.result, 1600, 0.72, function(dataUrl) {
+    compressImage(e.target.result, 2200, 0.82, function(dataUrl) {
       const day = getDayDiary(displayedDate);
       day.photo = dataUrl;
       day.photoDate = new Date().toISOString();
@@ -1712,9 +1739,9 @@ function compressImage(src, maxSize, quality, cb) {
     const type = src.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
     // 先压缩一次
     let out = canvas.toDataURL(type, quality);
-    // 如果太大（>400KB），再降一次质量
-    if (out.length > 400 * 1024) {
-      out = canvas.toDataURL(type, Math.max(0.35, quality - 0.25));
+    // 如果太大（>900KB），温和降一次质量（不再狠压，保证点开大图清晰）
+    if (out.length > 900 * 1024) {
+      out = canvas.toDataURL(type, Math.max(0.6, quality - 0.12));
     }
     cb(out);
   };
@@ -2306,6 +2333,22 @@ checkBackupReminder();
   if (btn && input) btn.addEventListener('click', function(e) {
     e.preventDefault(); e.stopPropagation();
     input.click();
+  });
+})();
+
+// 照片灯箱：点击预览图放大，点击任意处关闭
+(function bindLightbox() {
+  const lb = document.getElementById('lightbox');
+  const img = document.getElementById('lightboxImg');
+  if (!lb || !img) return;
+  document.addEventListener('click', function(e) {
+    // 已打开时点任意处关闭
+    if (lb.style.display === 'flex') { lb.style.display = 'none'; img.src = ''; return; }
+    const t = e.target.closest('[data-lightbox]');
+    if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    img.src = t.src;
+    lb.style.display = 'flex';
   });
 })();
 
