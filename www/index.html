@@ -1444,7 +1444,6 @@ function renderKanban() {
   renderChecklist();
 
   // 日记
-  document.getElementById('diaryQuickDate').textContent = tds + ' · ' + weekNameOf(tds);
   document.getElementById('diaryDate').value = tds;
   document.getElementById('diaryWeather').value = todayData.weather || '晴';
   document.getElementById('diaryProblem').value = todayData.problem || '';
