@@ -1013,14 +1013,22 @@
       <!-- JSON 导入导出 -->
       <div>
         <div class="field-label" style="font-size:1em; color:var(--primary);">⚙️ JSON 数据备份（推荐）</div>
-        <div class="muted" style="margin-bottom:8px;">下载 → 上传到坚果云/百度网盘 → 另一台设备下载 → 粘贴导入</div>
+        <div class="muted" style="margin-bottom:8px;">下载 → 上传到坚果云/百度网盘 → 另一台设备下载 → 选择文件导入</div>
         <div class="export-group">
           <button class="btn" onclick="downloadJSON()">⬇️ 下载 JSON 文件</button>
           <button class="btn ghost" onclick="copyToClipboard()">📋 复制到剪贴板</button>
           <button class="btn ghost" onclick="forceCreateBackup()">🔒 立刻创建本地备份点</button>
         </div>
+        <!-- 文件导入：与照片上传相同的已验证方案（1×1px input + addEventListener，规避 iOS 对 display:none / 内联 onclick 的拦截） -->
+        <div class="field-label">📁 从文件导入（推荐）</div>
+        <input type="file" id="importFileInput" accept=".json,application/json,.txt"
+               style="position:fixed; left:0; top:0; width:1px; height:1px; opacity:0.01; z-index:-1;"
+               onchange="handleImportFile(this)" tabindex="-1">
+        <div class="export-group">
+          <button class="btn" id="importFileBtn">📁 选择 JSON 文件…</button>
+        </div>
         <div class="field-label">📥 粘贴 JSON 导入</div>
-        <textarea class="import-textarea" id="importText" placeholder="粘贴 JSON 数据在这里..."></textarea>
+        <textarea class="import-textarea" id="importText" placeholder="粘贴 JSON 数据在这里...（选择文件后会自动填入）"></textarea>
         <div class="export-group">
           <button class="btn" onclick="doImport()">执行导入（会覆盖现有数据）</button>
         </div>
@@ -2055,7 +2063,7 @@ async function copyToClipboard() {
 }
 function doImport() {
   const txt = document.getElementById('importText').value.trim();
-  if (!txt) { alert('请先粘贴 JSON'); return; }
+  if (!txt) { alert('请先粘贴 JSON 或选择文件'); return; }
   if (!confirm('确定覆盖现有数据？')) return;
   if (!confirm('最后确认一次：不可撤销')) return;
   try {
@@ -2066,6 +2074,21 @@ function doImport() {
     closeModal('modalExport');
     renderAll();
   } catch(e) { alert('JSON 解析失败：' + e.message); }
+}
+// 从文件导入：读取内容填入 textarea 后走统一确认流程
+function handleImportFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const txt = String(e.target.result || '').trim();
+    if (!txt) { alert('文件是空的'); return; }
+    document.getElementById('importText').value = txt;
+    doImport();
+  };
+  reader.onerror = function() { alert('读取文件失败，请重试'); };
+  reader.readAsText(file);
+  input.value = ''; // 允许重复选择同一文件
 }
 
 /* ============================================================
@@ -2273,6 +2296,16 @@ checkBackupReminder();
     const action = trigger.getAttribute('data-photo-trigger');
     if (action === 'upload') input.click();
     else if (action === 'remove') removePhoto();
+  });
+})();
+
+// 绑定「选择 JSON 文件导入」按钮（与照片上传同款可靠绑定）
+(function bindImportFile() {
+  const btn = document.getElementById('importFileBtn');
+  const input = document.getElementById('importFileInput');
+  if (btn && input) btn.addEventListener('click', function(e) {
+    e.preventDefault(); e.stopPropagation();
+    input.click();
   });
 })();
 
