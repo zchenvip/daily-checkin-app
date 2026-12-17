@@ -1,1 +1,18 @@
-{"name":"daily-checkin-app","version":"1.0.0","description":kïåSa · Daily Check-in wş Capacitorv„ Android App","main":"index.js","scripts":{"sync":"npx cap sync android","add:android":"npx cap add android","copy:android":"npx cap copy android"},"keywords":["daily-checkin","capacitor","android"],"license":"MIT","devDependencies":{"@capacitor/android":"^6.0.0","@capacitor/cli":"^6.0.0","@capacitor/core":"^6.0.0"}}
+{
+  "name": "daily-checkin-app",
+  "version": "1.0.0",
+  "description": "æ¯æ—¥æ‰“å¡ Â· Daily Check-in â€” åŸºäº Capacitor 7688 Android App",
+  "main": "index.js",
+  "scripts": {
+    "sync": "npx cap sync android",
+    "add:android": "npx cap add android",
+    "copy:android": "npx cap copy android"
+  },
+  "keywords": ["daily-checkin", "capacitor", "android"],
+  "license": "MIT",
+  "devDependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}
