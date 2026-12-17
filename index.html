@@ -755,6 +755,56 @@
     box-shadow: 0 4px 12px rgba(236,72,153,0.36);
   }
 
+  /* ====== 日历 ====== */
+  .cal-card .card-header { margin-bottom: 0; }
+  .cal-nav { display: flex; align-items: center; gap: 6px; }
+  .cal-nav-btn {
+    background: #fdf0f5; color: var(--primary); border: 1px solid var(--border);
+    border-radius: 8px; padding: 3px 10px; font-size: 0.95em; cursor: pointer; line-height: 1.4;
+  }
+  .cal-nav-btn:active { transform: scale(0.92); }
+  .cal-month-label { font-size: 0.9em; font-weight: 700; color: var(--primary); min-width: 86px; text-align: center; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .cal-wd { text-align: center; font-size: 0.72em; color: #a4708a; padding: 4px 0; font-weight: 600; }
+  .cal-day {
+    aspect-ratio: 1; border-radius: 9px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-size: 0.85em; cursor: pointer;
+    border: 1.5px solid transparent; position: relative; transition: background 0.12s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cal-day:hover { background: #fdf0f5; }
+  .cal-day:active { transform: scale(0.92); }
+  .cal-day.dim { color: #ccc; }
+  .cal-day.has-diary { background: #fff7d6; }
+  .cal-day.has-photo::after {
+    content: ''; position: absolute; bottom: 4px; width: 5px; height: 5px;
+    border-radius: 50%; background: #9c27b0;
+  }
+  .cal-day.is-today { border-color: var(--accent); font-weight: 700; color: var(--primary); }
+  .cal-day.is-selected { background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); color: #fff; font-weight: 700; }
+  .cal-day.is-selected.has-diary { background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); }
+  .cal-legend { display: flex; gap: 14px; margin-top: 10px; font-size: 0.72em; color: #8a6a7a; flex-wrap: wrap; }
+  .lg-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .lg-diary { background: #ffe082; }
+  .lg-photo { background: #9c27b0; border-radius: 50%; }
+  .lg-today { background: #fff; border: 1.5px solid var(--accent); }
+  /* 迷你月历（全年视图） */
+  .year-wrap { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .mini-cal { border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
+  .mini-cal-title { text-align: center; font-size: 0.75em; font-weight: 700; color: var(--primary); margin-bottom: 4px; cursor: pointer; }
+  .mini-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+  .mini-day {
+    aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 0.58em; border-radius: 4px; cursor: pointer; color: #666;
+  }
+  .mini-day.has-diary { background: #fff7d6; color: #7b6326; }
+  .mini-day.has-photo { position: relative; }
+  .mini-day.has-photo::after { content:''; position:absolute; bottom:1px; width:3px; height:3px; border-radius:50%; background:#9c27b0; }
+  .mini-day.is-today { outline: 1.5px solid var(--accent); font-weight: 700; }
+  .mini-day.is-selected { background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); color: #fff !important; }
+  .mini-wd { text-align: center; font-size: 0.5em; color: #b08aa0; font-weight: 600; }
+  .mini-day.blank { cursor: default; }
+
   /* 自定义滚动条 */
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -789,6 +839,29 @@
 
   <!-- ============ 看板视图 ============ -->
   <div id="view-kanban" class="view">
+
+    <!-- 📅 日历 -->
+    <div class="card cal-card">
+      <div class="card-header">
+        <div class="card-title" id="calTitle">📅 日历</div>
+        <div class="cal-nav">
+          <button class="cal-nav-btn" onclick="calNav(-1)" title="上一月">‹</button>
+          <span class="cal-month-label" id="calMonthLabel">2026年12月</span>
+          <button class="cal-nav-btn" onclick="calNav(1)" title="下一月">›</button>
+          <button class="cal-nav-btn" onclick="calToday()" title="回到今天">◉</button>
+          <button class="expand-btn" onclick="toggleCalYear()" id="calYearBtn">📋 全年</button>
+        </div>
+      </div>
+      <div class="card-body" style="padding-top:10px;">
+        <div id="calMonthView"></div>
+        <div id="calYearView" style="display:none;"></div>
+        <div class="cal-legend">
+          <span><i class="lg-dot lg-diary"></i> 写了日记</span>
+          <span><i class="lg-dot lg-photo"></i> 有照片</span>
+          <span><i class="lg-dot lg-today"></i> 今天</span>
+        </div>
+      </div>
+    </div>
 
     <!-- 日记置顶 -->
     <div class="card diary-card">
@@ -1045,7 +1118,28 @@
         <div class="field-label">📥 粘贴 JSON 导入</div>
         <textarea class="import-textarea" id="importText" placeholder="粘贴 JSON 数据在这里...（选择文件后会自动填入）"></textarea>
         <div class="export-group">
-          <button class="btn" onclick="doImport()">执行导入（会覆盖现有数据）</button>
+          <button class="btn" onclick="doImport()">执行导入（导入前自动打快照，可回滚）</button>
+        </div>
+      </div>
+
+      <!-- 本地快照：导入/恢复前自动留底，可一键回滚 -->
+      <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
+        <div class="field-label" style="font-size:1em; color:var(--primary);">🕘 本地快照（最多保留 5 份）</div>
+        <div id="snapshotList"></div>
+      </div>
+
+      <!-- 云端自动备份：GitHub 仓库 data/backup.json 覆盖式存储 -->
+      <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
+        <div class="field-label" style="font-size:1em; color:var(--primary);">☁️ 云端自动备份</div>
+        <div class="muted" style="margin-bottom:8px;">配置后每次保存都会自动上传到你的 GitHub 仓库 <b>data/backup.json</b>（覆盖式）。换手机/清缓存后，配好 Token 一键找回全部数据。</div>
+        <div id="cloudStatus" style="font-size:0.82em; margin-bottom:8px;"></div>
+        <div class="export-group">
+          <input type="password" id="cloudTokenInput" placeholder="粘贴 GitHub Token（只存本机，不上传代码）" style="flex:1; min-width:180px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; font-size:0.85em;">
+          <button class="btn ghost" onclick="saveCloudToken()">保存 Token</button>
+        </div>
+        <div class="export-group">
+          <button class="btn" onclick="cloudUpload()">⬆️ 立即上传到云端</button>
+          <button class="btn ghost" onclick="cloudDownload()">⬇️ 从云端恢复</button>
         </div>
       </div>
     </div>
@@ -1111,7 +1205,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v5.3</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.0</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1382,6 +1476,8 @@ function saveNow() {
     meta.size = json.length;
     localStorage.setItem(META_KEY, JSON.stringify(meta));
     toast('已保存 ✓');
+    // 配置了云备份 Token 时：停止修改 8 秒后自动上传到 GitHub
+    scheduleCloudUpload();
   } catch(e) {
     // localStorage 可能满了（5MB 限制），提示用户导出
     console.error('save fail', e);
@@ -1549,6 +1645,136 @@ function renderKanban() {
 
   // 历史
   renderHistory();
+  // 看板顶部日历
+  renderCalendar();
+}
+
+/* ============================================================
+   日历（看板顶部）：当月大日历 + 全年 12 迷你月历
+   标记：写了日记=黄底 / 有照片=紫点 / 今天=描边 / 当前查看日=实心
+   ============================================================ */
+const _now0 = new Date();
+let calYear = _now0.getFullYear();
+let calMonth = _now0.getMonth(); // 0-11
+let calYearMode = false;
+
+function dayHasDiary(ds) {
+  const d = state.diary && state.diary[ds];
+  if (!d) return false;
+  return !!(d.sparkle || d.problem || d.content || d.photoCaption || d.thoughts);
+}
+function dayHasPhoto(ds) {
+  const d = state.diary && state.diary[ds];
+  return !!(d && d.photo);
+}
+function _dsOf(y, m, d) { // m: 1-12
+  return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+}
+function renderCalendar() {
+  const label = document.getElementById('calMonthLabel');
+  if (!label) return; // 日历卡片被移除时静默跳过
+  label.textContent = `${calYear}年${calMonth+1}月`;
+  document.getElementById('calYearBtn').textContent = calYearMode ? '📋 月历' : '📋 全年';
+  document.getElementById('calMonthView').style.display = calYearMode ? 'none' : '';
+  document.getElementById('calYearView').style.display = calYearMode ? '' : 'none';
+  if (calYearMode) renderCalYear(); else renderCalMonth();
+}
+// 当月大日历：周一首列，前后月补位灰显可点
+function renderCalMonth() {
+  const box = document.getElementById('calMonthView');
+  const today = todayStr();
+  const startDow = (new Date(calYear, calMonth, 1).getDay() + 6) % 7; // 周一=0
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const prev = new Date(calYear, calMonth, 0); // 上月最后一天
+  const daysPrev = prev.getDate();
+  let html = '<div class="cal-grid">';
+  ['一','二','三','四','五','六','日'].forEach(w => html += `<div class="cal-wd">${w}</div>`);
+  // 上月补位
+  for (let i = startDow - 1; i >= 0; i--) {
+    const ds = _dsOf(prev.getFullYear(), prev.getMonth() + 1, daysPrev - i);
+    html += `<div class="cal-day dim" onclick="calJump('${ds}')">${daysPrev - i}</div>`;
+  }
+  // 本月
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = _dsOf(calYear, calMonth + 1, d);
+    const cls = ['cal-day'];
+    if (dayHasDiary(ds)) cls.push('has-diary');
+    if (dayHasPhoto(ds)) cls.push('has-photo');
+    if (ds === today) cls.push('is-today');
+    if (ds === displayedDate) cls.push('is-selected');
+    html += `<div class="${cls.join(' ')}" onclick="calJump('${ds}')">${d}</div>`;
+  }
+  // 下月补位补满整周
+  const tail = (7 - (startDow + daysInMonth) % 7) % 7;
+  const nxt = new Date(calYear, calMonth + 1, 1);
+  for (let i = 1; i <= tail; i++) {
+    const ds = _dsOf(nxt.getFullYear(), nxt.getMonth() + 1, i);
+    html += `<div class="cal-day dim" onclick="calJump('${ds}')">${i}</div>`;
+  }
+  html += '</div>';
+  box.innerHTML = html;
+}
+// 全年视图：12 个迷你月历
+function renderCalYear() {
+  const box = document.getElementById('calYearView');
+  const today = todayStr();
+  let html = '<div class="year-wrap">';
+  for (let m = 0; m < 12; m++) {
+    const startDow = (new Date(calYear, m, 1).getDay() + 6) % 7;
+    const dim = new Date(calYear, m + 1, 0).getDate();
+    let cells = '';
+    for (let i = 0; i < startDow; i++) cells += '<div class="mini-day blank"></div>';
+    for (let d = 1; d <= dim; d++) {
+      const ds = _dsOf(calYear, m + 1, d);
+      const cls = ['mini-day'];
+      if (dayHasDiary(ds)) cls.push('has-diary');
+      if (dayHasPhoto(ds)) cls.push('has-photo');
+      if (ds === today) cls.push('is-today');
+      if (ds === displayedDate) cls.push('is-selected');
+      cells += `<div class="${cls.join(' ')}" onclick="calJump('${ds}')" title="${ds}">${d}</div>`;
+    }
+    html += `
+      <div class="mini-cal">
+        <div class="mini-cal-title" onclick="calGotoMonth(${m})">${m+1}月</div>
+        <div class="mini-grid">
+          ${['一','二','三','四','五','六','日'].map(w=>`<div class="mini-wd">${w}</div>`).join('')}
+          ${cells}
+        </div>
+      </div>`;
+  }
+  html += '</div>';
+  box.innerHTML = html;
+}
+function calNav(delta) {
+  calMonth += delta;
+  if (calMonth < 0) { calMonth = 11; calYear--; }
+  if (calMonth > 11) { calMonth = 0; calYear++; }
+  renderCalendar();
+}
+function calToday() {
+  const n = new Date();
+  calYear = n.getFullYear(); calMonth = n.getMonth(); calYearMode = false;
+  calJump(todayStr());
+}
+function toggleCalYear() {
+  calYearMode = !calYearMode;
+  renderCalendar();
+}
+function calGotoMonth(m) {
+  calMonth = m; calYearMode = false;
+  renderCalendar();
+  const card = document.querySelector('.cal-card');
+  if (card) card.scrollIntoView({behavior:'smooth', block:'nearest'});
+}
+// 点日期：先把当前日记存好（绝不丢字），再把看板切到那天
+function calJump(dateStr) {
+  if (currentView !== 'kanban') { displayedDate = dateStr; switchView('kanban'); return; }
+  try { saveDiaryTo(); } catch(e) { console.warn('save diary fail', e); }
+  displayedDate = dateStr;
+  const d = new Date(dateStr);
+  calYear = d.getFullYear(); calMonth = d.getMonth();
+  renderAll();
+  window.scrollTo({top:0, behavior:'smooth'});
 }
 
 function renderBlocks(containerId, blocks) {
@@ -2232,9 +2458,10 @@ async function copyToClipboard() {
 function doImport() {
   const txt = document.getElementById('importText').value.trim();
   if (!txt) { alert('请先粘贴 JSON 或选择文件'); return; }
-  if (!confirm('确定覆盖现有数据？')) return;
-  if (!confirm('最后确认一次：不可撤销')) return;
+  if (!confirm('确定覆盖现有数据？\n导入前会自动创建快照，可随时回滚。')) return;
   try {
+    saveDiaryTo();
+    createSnapshot('导入 JSON 前');
     const data = JSON.parse(txt);
     if (!data || typeof data !== 'object' || !data.checkLists) {
       alert('这不是有效的打卡数据文件'); return;
@@ -2243,7 +2470,7 @@ function doImport() {
     migrateState(data);
     state = data;
     saveNow();
-    toast('导入成功 ✓');
+    toast('导入成功 ✓（原数据已存快照）');
     closeModal('modalExport');
     renderAll();
   } catch(e) { alert('JSON 解析失败：' + e.message); }
@@ -2288,12 +2515,14 @@ function importPairCode() {
     if (!data || typeof data !== 'object' || !data.checkLists) {
       alert('同步码不是有效的打卡数据'); return;
     }
-    if (!confirm('确定导入？会覆盖现有数据')) return;
+    if (!confirm('确定导入？会覆盖现有数据\n导入前会自动创建快照，可随时回滚。')) return;
+    saveDiaryTo();
+    createSnapshot('同步码导入前');
     // 关键：同步码数据可能是旧结构，先迁移补齐模块库
     migrateState(data);
     state = data;
     saveNow();
-    toast('同步完成 ✓');
+    toast('同步完成 ✓（原数据已存快照）');
     closeModal('modalSync');
     renderAll();
   } catch(e) { alert('同步码无效：' + e.message); }
@@ -2304,7 +2533,7 @@ function importPairCode() {
    ============================================================ */
 function openModal(id) {
   document.getElementById(id).classList.add('show');
-  if (id === 'modalExport') renderBackupStatus();
+  if (id === 'modalExport') { renderBackupStatus(); renderSnapshotList(); renderCloudStatus(); }
 }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
 document.querySelectorAll('.modal-backdrop').forEach(m => {
@@ -2370,6 +2599,175 @@ function forceCreateBackup() {
   BACKUP_KEYS.forEach(k => localStorage.setItem(k, json));
   toast('🔒 三份本地备份已全部刷新');
   renderBackupStatus();
+}
+
+/* ============================================================
+   本地快照：导入/恢复前自动留底（最多 5 份），可一键回滚
+   ============================================================ */
+const SNAPSHOT_META_KEY = 'daily-checkin-snapshots';
+const SNAPSHOT_MAX = 5;
+function createSnapshot(label) {
+  try {
+    const json = JSON.stringify(state);
+    const ts = Date.now();
+    const key = 'daily-checkin-snapshot-' + ts;
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(SNAPSHOT_META_KEY) || '[]'); } catch(e) { list = []; }
+    let saved = false;
+    try {
+      localStorage.setItem(key, json);
+      saved = true;
+    } catch(e) {
+      // 空间不足 → 从最旧的快照开始删，腾出地方
+      list.sort((a,b) => a.ts - b.ts);
+      while (list.length) {
+        const old = list.shift();
+        try { localStorage.removeItem(old.key); } catch(_e) {}
+        try { localStorage.setItem(key, json); saved = true; break; } catch(_e2) {}
+      }
+    }
+    if (!saved) { toast('⚠️ 本地空间不足，快照未创建'); return; }
+    list.push({key, ts, label: label || '快照', size: json.length});
+    list.sort((a,b) => a.ts - b.ts);
+    while (list.length > SNAPSHOT_MAX) {
+      const old = list.shift();
+      try { localStorage.removeItem(old.key); } catch(_e) {}
+    }
+    localStorage.setItem(SNAPSHOT_META_KEY, JSON.stringify(list));
+  } catch(e) { console.warn('snapshot fail', e); }
+}
+function listSnapshots() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SNAPSHOT_META_KEY) || '[]');
+    return list.sort((a,b) => b.ts - a.ts); // 新的在前
+  } catch(e) { return []; }
+}
+function renderSnapshotList() {
+  const box = document.getElementById('snapshotList');
+  if (!box) return;
+  const list = listSnapshots();
+  if (!list.length) {
+    box.innerHTML = '<div class="muted" style="font-size:0.82em;">暂无快照。导入 JSON / 用同步码导入 / 从云端恢复之前，都会自动创建快照。</div>';
+    return;
+  }
+  box.innerHTML = list.map(s => `
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border:1px solid var(--border); border-radius:8px; margin-bottom:6px; font-size:0.82em;">
+      <div>
+        <div style="font-weight:600; color:var(--primary);">${escapeHtml(s.label || '快照')}</div>
+        <div class="muted" style="font-size:0.9em;">${new Date(s.ts).toLocaleString()} · ${formatSize(s.size)}</div>
+      </div>
+      <button class="btn ghost" style="padding:5px 10px; font-size:0.85em; white-space:nowrap;" onclick="restoreSnapshot('${s.key}')">↩️ 回滚</button>
+    </div>
+  `).join('');
+}
+function restoreSnapshot(key) {
+  const raw = localStorage.getItem(key);
+  if (!raw) { alert('这份快照的数据已不存在（可能被更新的快照挤出）'); return; }
+  if (!confirm('确定回滚到这份快照？\n当前数据会先自动存一份快照，不会丢失。')) return;
+  try {
+    saveDiaryTo();
+    createSnapshot('回滚前自动快照');
+    const data = JSON.parse(raw);
+    migrateState(data);
+    state = data;
+    saveNow();
+    toast('已回滚 ✓');
+    closeModal('modalExport');
+    renderAll();
+  } catch(e) { alert('回滚失败：' + e.message); }
+}
+
+/* ============================================================
+   云端自动备份：GitHub 仓库 data/backup.json（覆盖式）
+   Token 只存本机 localStorage，不进代码
+   ============================================================ */
+const CLOUD_CFG_KEY = 'daily-checkin-cloud-cfg';
+const CLOUD_API = 'https://api.github.com/repos/zchenvip/daily-checkin-app/contents/data/backup.json';
+function cloudCfg() {
+  try { return JSON.parse(localStorage.getItem(CLOUD_CFG_KEY) || '{}'); } catch(e) { return {}; }
+}
+function saveCloudToken() {
+  const el = document.getElementById('cloudTokenInput');
+  const token = (el.value || '').trim();
+  if (!token) { alert('请先粘贴 GitHub Token（需要该仓库的 Contents 读写权限）'); return; }
+  const cfg = cloudCfg();
+  cfg.token = token;
+  localStorage.setItem(CLOUD_CFG_KEY, JSON.stringify(cfg));
+  el.value = ''; // 不回显，更安全
+  toast('Token 已保存到本机 ✓');
+  renderCloudStatus();
+}
+let cloudUploadTimer = null;
+function scheduleCloudUpload() {
+  const cfg = cloudCfg();
+  if (!cfg.token) return; // 没配 Token 只走本地备份
+  clearTimeout(cloudUploadTimer);
+  cloudUploadTimer = setTimeout(() => cloudUpload(true), 8000); // 停止修改 8 秒后才真正上传，避免频繁请求
+}
+async function cloudUpload(silent) {
+  const cfg = cloudCfg();
+  if (!cfg.token) { if (!silent) toast('请先配置 GitHub Token'); return; }
+  try {
+    if (!silent) toast('☁️ 正在上传备份…');
+    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(state))));
+    // 覆盖模式必须带旧文件的 sha；首次上传 404 直接创建
+    let sha;
+    const gr = await fetch(CLOUD_API, { headers: { 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json' } });
+    if (gr.status === 200) { sha = (await gr.json()).sha; }
+    else if (gr.status !== 404) { throw new Error('读取云端失败 HTTP ' + gr.status + '（Token 失效或无权限）'); }
+    const pr = await fetch(CLOUD_API, {
+      method: 'PUT',
+      headers: { 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'auto backup ' + new Date().toLocaleString(), content: b64, branch: 'main', sha })
+    });
+    if (!pr.ok) throw new Error('上传失败 HTTP ' + pr.status);
+    try {
+      const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
+      meta.lastCloudUpload = new Date().toISOString();
+      localStorage.setItem(META_KEY, JSON.stringify(meta));
+    } catch(_e) {}
+    if (!silent) toast('☁️ 云端备份成功 ✓'); else toast('☁️ 已自动备份到云端 ✓');
+    renderCloudStatus();
+  } catch(e) {
+    console.error('cloud upload fail', e);
+    if (!silent) alert('云端备份失败：' + e.message + '\n\n请检查 Token 是否有效（需 Contents 读写权限）');
+  }
+}
+async function cloudDownload() {
+  const cfg = cloudCfg();
+  if (!cfg.token) { toast('请先配置 GitHub Token'); return; }
+  try {
+    toast('☁️ 正在读取云端备份…');
+    const r = await fetch(CLOUD_API + '?ref=main', { headers: { 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json' } });
+    if (r.status === 404) { alert('云端还没有备份文件，先点「立即上传」传一次'); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const json = decodeURIComponent(escape(atob(String(j.content).replace(/\n/g, ''))));
+    const data = JSON.parse(json);
+    if (!data || !data.checkLists) { alert('云端数据无效'); return; }
+    if (!confirm('确定用云端备份覆盖本机数据？\n当前数据会先自动存一份快照，可回滚。')) return;
+    saveDiaryTo();
+    createSnapshot('从云端恢复前');
+    migrateState(data);
+    state = data;
+    saveNow();
+    toast('已从云端恢复 ✓');
+    closeModal('modalExport');
+    renderAll();
+  } catch(e) { alert('云端恢复失败：' + e.message); }
+}
+function renderCloudStatus() {
+  const box = document.getElementById('cloudStatus');
+  if (!box) return;
+  const cfg = cloudCfg();
+  let last = '—';
+  try {
+    const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
+    last = formatTime(meta.lastCloudUpload);
+  } catch(e) {}
+  box.innerHTML = cfg.token
+    ? '<span style="color:var(--success); font-weight:600;">✅ 已配置</span>　上次上传：' + last
+    : '<span style="color:var(--warning); font-weight:600;">⚠️ 未配置 Token</span>　（去 GitHub 生成 fine-grained Token，勾选本仓库 Contents 读写）';
 }
 
 /* ============================================================
