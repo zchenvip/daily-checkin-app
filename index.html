@@ -1126,7 +1126,8 @@
         <div class="field-label">📥 粘贴 JSON 导入</div>
         <textarea class="import-textarea" id="importText" placeholder="粘贴 JSON 数据在这里...（选择文件后会自动填入）"></textarea>
         <div class="export-group">
-          <button class="btn" onclick="doImport()">执行导入（导入前自动打快照，可回滚）</button>
+          <button class="btn" onclick="doImport('merge')">🟢 合并新日期（电脑优先，安全）</button>
+          <button class="btn danger" style="background:#e04545;" onclick="doImport('overwrite')">⚠️ 完全覆盖</button>
         </div>
       </div>
 
@@ -1178,7 +1179,8 @@
         <div class="field-label">B 端（导入码）：</div>
         <textarea id="pairCodeInput" placeholder="把 A 端生成的同步码粘贴进来..."></textarea>
         <div class="sync-row">
-          <button class="btn" onclick="importPairCode()">从同步码导入</button>
+          <button class="btn" onclick="importPairCode('merge')">🟢 合并新日期（电脑优先）</button>
+          <button class="btn ghost" onclick="importPairCode('overwrite')">⚠️ 完全覆盖</button>
         </div>
       </div>
 
@@ -2464,27 +2466,117 @@ async function copyToClipboard() {
     prompt('浏览器禁止自动复制，请手动选中复制：', str);
   }
 }
-function doImport() {
+/* ============================================================
+   导入核心：共用校验 + 覆盖 / 按天合并（电脑优先）
+   ============================================================ */
+function _parseAndValidateImport(rawTxt, errMsg) {
+  try {
+    const data = typeof rawTxt === 'string' ? JSON.parse(rawTxt) : rawTxt;
+    if (!data || typeof data !== 'object' || !data.checkLists) {
+      alert(errMsg); return null;
+    }
+    migrateState(data); // 旧结构补模块库
+    return data;
+  } catch(e) { alert(errMsg + '：' + e.message); return null; }
+}
+// 以天为单位合并：电脑已有 → 不动；电脑没有 → 新增
+function mergeImport(imported) {
+  const report = {
+    diaryAdded: 0, diaryKept: 0, diaryDates: [],
+    modulesAdded: 0, modulesKept: 0,
+    doAdded: 0, doKept: 0,
+    dontAdded: 0, dontKept: 0,
+    picksAdded: 0, picksKept: 0,
+  };
+
+  // 1. 日记（按 YYYY-MM-DD key 粒度）
+  if (imported.diary) {
+    Object.keys(imported.diary).forEach(day => {
+      if (state.diary && state.diary[day]) {
+        report.diaryKept++;
+      } else {
+        state.diary[day] = imported.diary[day];
+        report.diaryAdded++;
+        report.diaryDates.push(day);
+      }
+    });
+  }
+
+  // 2. 模块库：按 id 去重，电脑的不动
+  if (imported.scheduleModules) {
+    const stateIds = new Set(state.scheduleModules.map(m => m.id));
+    imported.scheduleModules.forEach(m => {
+      if (stateIds.has(m.id)) report.modulesKept++;
+      else { state.scheduleModules.push(m); report.modulesAdded++; }
+    });
+  }
+
+  // 3. DO/DON'T 清单：按 text 去重
+  if (imported.checkLists) {
+    const doTexts = new Set((state.checkLists.do || []).map(i => i.text));
+    (imported.checkLists.do || []).forEach(item => {
+      if (doTexts.has(item.text)) report.doKept++;
+      else { state.checkLists.do.push({ ...item, id: item.id || ('d' + Date.now() + Math.random().toString(36).slice(2,6)) }); report.doAdded++; }
+    });
+    const dontTexts = new Set((state.checkLists.dont || []).map(i => i.text));
+    (imported.checkLists.dont || []).forEach(item => {
+      if (dontTexts.has(item.text)) report.dontKept++;
+      else { state.checkLists.dont.push({ ...item, id: item.id || ('d' + Date.now() + Math.random().toString(36).slice(2,6)) }); report.dontAdded++; }
+    });
+  }
+
+  // 4. 每日模块选择：电脑没选过的天才填
+  if (imported.dailyModulePicks) {
+    Object.keys(imported.dailyModulePicks).forEach(day => {
+      if (state.dailyModulePicks[day]) report.picksKept++;
+      else { state.dailyModulePicks[day] = imported.dailyModulePicks[day]; report.picksAdded++; }
+    });
+  }
+
+  return report;
+}
+function _showMergeReport(r, title) {
+  const lines = [];
+  if (r.diaryAdded) lines.push(`✅ 新增 ${r.diaryAdded} 天日记：${r.diaryDates.slice(0,5).join('、')}${r.diaryDates.length>5?' …':''}`);
+  if (r.diaryKept)  lines.push(`🛡️ 电脑已有 ${r.diaryKept} 天日记 → 跳过`);
+  if (r.modulesAdded) lines.push(`📦 补了 ${r.modulesAdded} 个新模块`);
+  if (r.modulesKept)  lines.push(`🛡️ 电脑已有 ${r.modulesKept} 个模块 → 跳过`);
+  if (r.doAdded || r.dontAdded) lines.push(`➕ 补了 DO ${r.doAdded} / DON'T ${r.dontAdded} 条打卡`);
+  if (r.picksAdded) lines.push(`📋 补了 ${r.picksAdded} 天的模块选择`);
+  if (lines.length === 0) lines.push('📭 没有发现需要合并的新内容，两边数据一致。');
+  alert(title + '\n\n' + lines.join('\n'));
+}
+
+// 入口：mode = 'merge' | 'overwrite'
+function doImport(mode) {
   const txt = document.getElementById('importText').value.trim();
   if (!txt) { alert('请先粘贴 JSON 或选择文件'); return; }
-  if (!confirm('确定覆盖现有数据？\n导入前会自动创建快照，可随时回滚。')) return;
+  const data = _parseAndValidateImport(txt, '这不是有效的打卡数据文件');
+  if (!data) return;
+
+  const label = mode === 'merge' ? 'JSON 合并新日期前' : 'JSON 完全覆盖前';
+  const confirmMsg = mode === 'merge'
+    ? '🟢 合并模式：\n电脑已有 → 不动；电脑没有的日期/模块 → 新增。\n导入前自动打快照，可随时回滚。\n\n确认继续？'
+    : '⚠️ 覆盖模式：\n会把电脑现有数据全部换掉！\n导入前自动打快照，可随时回滚。\n\n确定执行？';
+  if (!confirm(confirmMsg)) return;
+
   try {
     saveDiaryTo();
-    createSnapshot('导入 JSON 前');
-    const data = JSON.parse(txt);
-    if (!data || typeof data !== 'object' || !data.checkLists) {
-      alert('这不是有效的打卡数据文件'); return;
+    createSnapshot(label);
+    if (mode === 'merge') {
+      const report = mergeImport(data);
+      saveNow();
+      _showMergeReport(report, '📥 JSON 合并完成 ✓');
+    } else {
+      state = data;
+      saveNow();
+      toast('已完全覆盖 ✓');
     }
-    // 关键：导入的数据可能是旧结构，必须先迁移补齐模块库
-    migrateState(data);
-    state = data;
-    saveNow();
-    toast('导入成功 ✓（原数据已存快照）');
     closeModal('modalExport');
     renderAll();
-  } catch(e) { alert('JSON 解析失败：' + e.message); }
+  } catch(e) { alert('导入失败：' + e.message); }
 }
-// 从文件导入：读取内容填入 textarea 后走统一确认流程
+// 从文件导入：读取内容填入 textarea 后走统一流程（默认合并模式，安全优先）
 function handleImportFile(input) {
   const file = input.files && input.files[0];
   if (!file) return;
@@ -2493,7 +2585,7 @@ function handleImportFile(input) {
     const txt = String(e.target.result || '').trim();
     if (!txt) { alert('文件是空的'); return; }
     document.getElementById('importText').value = txt;
-    doImport();
+    doImport('merge'); // 文件导入默认走合并模式
   };
   reader.onerror = function() { alert('读取文件失败，请重试'); };
   reader.readAsText(file);
@@ -2514,24 +2606,32 @@ function copyPairCode() {
     prompt('复制下面这一行，发给 B 设备：', full);
   }
 }
-function importPairCode() {
+function importPairCode(mode) {
   const raw = document.getElementById('pairCodeInput').value.trim();
   if (!raw) { alert('先粘贴同步码'); return; }
   const code = raw.replace(/^DAILYCHECKIN:/, '').trim();
   try {
     const json = decodeURIComponent(atob(code));
-    const data = JSON.parse(json);
-    if (!data || typeof data !== 'object' || !data.checkLists) {
-      alert('同步码不是有效的打卡数据'); return;
-    }
-    if (!confirm('确定导入？会覆盖现有数据\n导入前会自动创建快照，可随时回滚。')) return;
+    const data = _parseAndValidateImport(json, '同步码不是有效的打卡数据');
+    if (!data) return;
+
+    const label = mode === 'merge' ? '同步码合并前' : '同步码完全覆盖前';
+    const confirmMsg = mode === 'merge'
+      ? '🟢 合并模式：\n电脑已有 → 不动；电脑没有的日期/模块 → 新增。\n导入前自动打快照，可随时回滚。\n\n确认继续？'
+      : '⚠️ 覆盖模式：\n会把电脑现有数据全部换掉！\n导入前自动打快照，可随时回滚。\n\n确定执行？';
+    if (!confirm(confirmMsg)) return;
+
     saveDiaryTo();
-    createSnapshot('同步码导入前');
-    // 关键：同步码数据可能是旧结构，先迁移补齐模块库
-    migrateState(data);
-    state = data;
-    saveNow();
-    toast('同步完成 ✓（原数据已存快照）');
+    createSnapshot(label);
+    if (mode === 'merge') {
+      const report = mergeImport(data);
+      saveNow();
+      _showMergeReport(report, '🔄 同步码合并完成 ✓');
+    } else {
+      state = data;
+      saveNow();
+      toast('已完全覆盖 ✓');
+    }
     closeModal('modalSync');
     renderAll();
   } catch(e) { alert('同步码无效：' + e.message); }
