@@ -1,6 +1,7 @@
 node_modules/
 android/
 ios/
+www/  # 构建产物由 www/ 提供，不需要 .gitkeep
 *.iml
 .gradle/
 local.properties
