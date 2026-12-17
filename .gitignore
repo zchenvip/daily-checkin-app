@@ -1,0 +1,14 @@
+node_modules/
+android/
+ios/
+*.iml
+.gradle/
+local.properties
+.DS_Store
+*.keystore
+*.jks
+*.apk
+*.aab
+.idea/
+.vscode/
+*.log
