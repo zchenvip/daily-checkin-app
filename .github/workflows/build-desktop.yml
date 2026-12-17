@@ -1,0 +1,52 @@
+# 构建 Windows 桌面版 .exe
+name: Build Windows Desktop EXE
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop-app/**'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows x64 EXE
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install npm dependencies
+        working-directory: desktop-app
+        run: npm install --no-audit --no-fund 2>&1
+
+      - name: Build Windows EXE
+        working-directory: desktop-app
+        run: npm run build 2>&1
+
+      - name: List artifacts
+        run: |
+          ls -lh desktop-app/dist/
+          dir desktop-app/dist\ 2>nul
+
+      - name: Upload EXE installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-checkin-windows-installer
+          path: desktop-app/dist/*Setup*.exe
+          if-no-files-found: error
+          retention-days: 60
+
+      - name: Upload EXE portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-checkin-windows-portable
+          path: desktop-app/dist/*portable*.exe
+          if-no-files-found: ignore
+          retention-days: 60
