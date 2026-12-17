@@ -1104,6 +1104,9 @@
 
 <div class="toast" id="toast"></div>
 
+<!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v5.2</div>
+
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
   <img id="lightboxImg" src="" alt="大图" style="max-width:96vw; max-height:96vh; object-fit:contain; border-radius:8px; box-shadow:0 12px 48px rgba(0,0,0,0.5);">
@@ -1289,23 +1292,32 @@ function getDefaultData() {
   };
 }
 
+// 渲染前的兜底：任何入口（导入/迁移失败/旧数据）进来都保证结构完整
+function ensureStateShape() {
+  if (!state.scheduleModules || !state.scheduleModules.length) {
+    migrateState(state);
+    saveNow();
+  }
+  if (!state.dailyModulePicks) { state.dailyModulePicks = {}; saveNow(); }
+}
+
 // 旧数据迁移：只有 scheduleTemplates 没有 scheduleModules → 自动补模块库
 function migrateState(obj) {
   if (!obj.scheduleModules || !obj.scheduleModules.length) {
     obj.scheduleModules = DEFAULT_MODULES.map(m => ({...m, blocks: m.blocks.map(b => ({...b}))}));
-    // 旧数据里的 scheduleTemplates（8 个星期）如果有改动，补到对应模块里
+    // 旧数据里的 scheduleTemplates（8 个星期）按索引迁移到对应模块
+    // 索引: 0周一→mod_1, 1周二→mod_2, 2周三→mod_3, 3周四→mod_4, 4周五→mod_5, 5周六→mod_6, 6周日晴→mod_7, 7周日雨→mod_8
     if (obj.scheduleTemplates && typeof obj.scheduleTemplates === 'object') {
-      const tmplNames = ['周一','周二','周三','周四','周五','周六固定','周日(晴)','周日(雨)'];
-      tmplNames.forEach((name, idx) => {
+      const idxToMod = ['mod_1','mod_2','mod_3','mod_4','mod_5','mod_6','mod_7','mod_8'];
+      idxToMod.forEach((modId, idx) => {
         const tpl = obj.scheduleTemplates[idx];
-        const mod = obj.scheduleModules.find(m => m.name === name ||
-          (idx < 5 && m.name.includes(name.replace('周','早').replace('(晴)','').replace('(雨)',''))));
-        if (tpl && mod && tpl.length === mod.blocks.length) {
-          mod.blocks = tpl.map(b => ({time: b.time, content: b.content || ''}));
+        const mod = obj.scheduleModules.find(m => m.id === modId);
+        if (tpl && Array.isArray(tpl) && tpl.length && mod) {
+          mod.blocks = tpl.map(b => ({time: b.time || '', content: b.content || ''}));
         }
       });
     }
-    toast('🎉 已升级到模块库模式！');
+    try { toast('🎉 已升级到模块库模式！'); } catch(e) {}
   }
   if (!obj.dailyModulePicks) obj.dailyModulePicks = {};
   return obj;
@@ -1327,13 +1339,11 @@ function loadState() {
         if (obj && typeof obj === 'object' && obj !== null && obj.checkLists) {
           // 迁移旧数据（加模块库）
           migrateState(obj);
-          // 成功加载 → 顺便把主存储补回来（自愈）
-          if (key !== STORAGE_KEY) {
-            localStorage.setItem(STORAGE_KEY, raw);
-            toast('⚠️ 主数据损坏，已自动从备份恢复');
-          } else if (key === STORAGE_KEY) {
-            // 迁移后立即保存一次，把新字段写进 localStorage
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+          const migratedJson = JSON.stringify(obj);
+          // 成功加载 → 把迁移后的完整数据写回主存储（自愈）
+          if (localStorage.getItem(STORAGE_KEY) !== migratedJson) {
+            localStorage.setItem(STORAGE_KEY, migratedJson);
+            if (key !== STORAGE_KEY) toast('⚠️ 主数据损坏，已自动从备份恢复');
           }
           return obj;
         }
@@ -1439,6 +1449,7 @@ function toggleCard(btn) {
    主渲染入口
    ============================================================ */
 function renderAll() {
+  ensureStateShape(); // 兜底：结构不完整时现场修复
   renderTopBar();
   if (currentView === 'kanban') renderKanban();
   else if (currentView === 'schedule') renderScheduleEditor();
@@ -1485,14 +1496,14 @@ function renderKanban() {
   document.getElementById('todayWeather').textContent = todayData.weather ? `· ${todayData.weather}` : '';
 
   // 今日日程 → 用 dailyModulePicks 里选的模块，没选则 fallback 到默认推荐
-  let todayModId = state.dailyModulePicks[tds];
-  if (!todayModId) todayModId = defaultModuleIdFor(tds, todayData.weather);
-  renderBlocks('todayScheduleBlocks', getModuleBlocks(todayModId));
+  let todayModId = state.dailyModulePicks[tds] || defaultModuleIdFor(tds, todayData.weather);
+  const todayMod = state.scheduleModules.find(m => m.id === todayModId);
+  renderBlocks('todayScheduleBlocks', todayMod ? todayMod.blocks : []);
 
   // 明日日程 → 同样逻辑，但上面有模块选择下拉框
-  let tmModId = state.dailyModulePicks[tmrw];
-  if (!tmModId) tmModId = defaultModuleIdFor(tmrw, tmData.weather);
-  renderBlocks('tomorrowScheduleBlocks', getModuleBlocks(tmModId));
+  let tmModId = state.dailyModulePicks[tmrw] || defaultModuleIdFor(tmrw, tmData.weather);
+  const tmMod = state.scheduleModules.find(m => m.id === tmModId);
+  renderBlocks('tomorrowScheduleBlocks', tmMod ? tmMod.blocks : []);
 
   // 渲染明天模块选择下拉框
   renderTomorrowModulePicker(tmrw, tmModId);
@@ -2211,8 +2222,13 @@ function doImport() {
   if (!confirm('最后确认一次：不可撤销')) return;
   try {
     const data = JSON.parse(txt);
+    if (!data || typeof data !== 'object' || !data.checkLists) {
+      alert('这不是有效的打卡数据文件'); return;
+    }
+    // 关键：导入的数据可能是旧结构，必须先迁移补齐模块库
+    migrateState(data);
     state = data;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    saveNow();
     toast('导入成功 ✓');
     closeModal('modalExport');
     renderAll();
@@ -2255,9 +2271,14 @@ function importPairCode() {
   try {
     const json = decodeURIComponent(atob(code));
     const data = JSON.parse(json);
+    if (!data || typeof data !== 'object' || !data.checkLists) {
+      alert('同步码不是有效的打卡数据'); return;
+    }
     if (!confirm('确定导入？会覆盖现有数据')) return;
+    // 关键：同步码数据可能是旧结构，先迁移补齐模块库
+    migrateState(data);
     state = data;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    saveNow();
     toast('同步完成 ✓');
     closeModal('modalSync');
     renderAll();
