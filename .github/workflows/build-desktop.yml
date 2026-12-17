@@ -4,8 +4,6 @@ name: Build Windows Desktop EXE
 on:
   push:
     branches: [main]
-    paths:
-      - 'desktop-app/**'
   workflow_dispatch:
 
 jobs:
