@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.daily-checkin.app',
-  appName: '.��f'', 
+  appId: 'com.dailycheckin.app',
+  appName: '每日打卡',
   webDir: 'www',
   bundledWebRuntime: false,
   android: {
