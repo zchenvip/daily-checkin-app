@@ -805,6 +805,12 @@
       </div>
       <div class="card-body">
         <div class="field-label">
+          <span>✨ 幸福闪光点</span>
+          <button class="expand-btn" onclick="openFullscreenDiary('diarySparkle')">⛶ 全屏</button>
+        </div>
+        <textarea class="field" id="diarySparkle" rows="2" placeholder="今天哪个瞬间让你觉得幸福/值得记录？"></textarea>
+
+        <div class="field-label">
           <span>📝 日常记录</span>
           <button class="expand-btn" onclick="openFullscreenDiary('diaryProblem')">⛶ 全屏</button>
         </div>
@@ -1105,7 +1111,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v5.2</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v5.3</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1535,6 +1541,7 @@ function renderKanban() {
   // 日记
   document.getElementById('diaryDate').value = tds;
   document.getElementById('diaryWeather').value = todayData.weather || '晴';
+  document.getElementById('diarySparkle').value = todayData.sparkle || '';
   document.getElementById('diaryProblem').value = todayData.problem || '';
   document.getElementById('diaryContent').value = todayData.content || '';
   document.getElementById('diaryPhotoCaption').value = todayData.photoCaption || '';
@@ -1998,7 +2005,7 @@ function renderHistory() {
 /* ============================================================
    日记字段自动保存
    ============================================================ */
-const diaryFields = ['diaryDate','diaryWeather','diaryProblem','diaryContent','diaryPhotoCaption'];
+const diaryFields = ['diaryDate','diaryWeather','diarySparkle','diaryProblem','diaryContent','diaryPhotoCaption'];
 diaryFields.forEach(id => {
   const el = document.getElementById(id);
   if (!el) return;
@@ -2016,13 +2023,15 @@ diaryFields.forEach(id => {
 function saveDiaryTo() {
   const day = getDayDiary(displayedDate);
   const wEl = document.getElementById('diaryWeather');
+  const spEl = document.getElementById('diarySparkle');
   const pEl = document.getElementById('diaryProblem');
   const cEl = document.getElementById('diaryContent');
-  const tEl = document.getElementById('diaryThoughts');
+  const capEl = document.getElementById('diaryPhotoCaption');
   if (wEl) day.weather = wEl.value;
+  if (spEl) day.sparkle = spEl.value;
   if (pEl) day.problem = pEl.value;
   if (cEl) day.content = cEl.value;
-  if (tEl) day.thoughts = tEl.value;
+  if (capEl) day.photoCaption = capEl.value;
 }
 
 /* ============================================================
@@ -2115,6 +2124,11 @@ function generateWord(startStr, endStr) {
       paragraphs.push(new Paragraph({ children:[new TextRun({text: `   ${done?'✔':'☐'} ${item.text}`, color: done?'27ae60':'000000', strike: done})] }));
     });
 
+    // 幸福闪光点
+    if (day.sparkle) {
+      paragraphs.push(new Paragraph({ spacing:{before:120}, children:[new TextRun({text:'   ✨ 幸福闪光点', bold:true})] }));
+      day.sparkle.split('\n').forEach(line => paragraphs.push(new Paragraph({ indent:{left:240}, children:[new TextRun({text: line || ' '})] })));
+    }
     // 问题
     if (day.problem) {
       paragraphs.push(new Paragraph({ spacing:{before:120}, children:[new TextRun({text:'   📝 日常记录', bold:true})] }));
@@ -2363,9 +2377,9 @@ function forceCreateBackup() {
    ============================================================ */
 let _diaryFsSource = null;
 const diaryFsLabels = {
+  diarySparkle: '✨ 幸福闪光点',
   diaryProblem: '📝 日常记录',
-  diaryContent: '🎯 当日有感',
-  diaryThoughts: '✨ 感悟 / 金句'
+  diaryContent: '🎯 当日有感'
 };
 function openFullscreenDiary(sourceId) {
   _diaryFsSource = sourceId;
