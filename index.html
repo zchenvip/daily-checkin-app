@@ -1156,7 +1156,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.0</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.2</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -2404,70 +2404,278 @@ function _parseAndValidateImport(rawTxt, errMsg) {
     return data;
   } catch(e) { alert(errMsg + '：' + e.message); return null; }
 }
-// 以天为单位合并：电脑已有 → 不动；电脑没有 → 新增
-function mergeImport(imported) {
+// ============ diary 字段元信息（中文名 + 合并类型） ============
+const DIARY_FIELD_META = {
+  weather:      { label: '🌤️ 天气',     type: 'text' },
+  sparkle:      { label: '✨ 闪光点',   type: 'text' },
+  problem:      { label: '📝 日常记录', type: 'text' },
+  content:      { label: '🎯 当日有感', type: 'text' },
+  thoughts:     { label: '💭 感悟',     type: 'text' },
+  photoCaption: { label: '📷 照片描述', type: 'caption' },
+  photo:        { label: '📷 照片',     type: 'photo' },
+};
+const DIARY_TEXT_FIELDS = ['weather','sparkle','problem','content','thoughts'];
+const DIARY_AUTO_MERGE_FIELDS = ['photoCaption'];
+
+// ============ 辅助函数 ============
+function _isBlank(v) {
+  if (v === null || v === undefined) return true;
+  if (typeof v === 'string') return v.trim() === '';
+  if (Array.isArray(v)) return v.length === 0;
+  return false;
+}
+function _sameText(a, b) {
+  if (a === b) return true;
+  return String(a || '').trim() === String(b || '').trim();
+}
+
+// ============ 冲突检测 ============
+function _detectDayConflicts(stateDay, importedDay, dateStr) {
+  const list = [];
+  if (!stateDay || !importedDay) return list;
+  // 文本字段（weather/sparkle/problem/content/thoughts/photoCaption）
+  DIARY_TEXT_FIELDS.forEach(f => {
+    const sv = stateDay[f], iv = importedDay[f];
+    if (!_isBlank(sv) && !_isBlank(iv) && !_sameText(sv, iv)) {
+      list.push({
+        date: dateStr, field: f,
+        label: DIARY_FIELD_META[f].label,
+        stateVal: String(sv).slice(0, 120),
+        importedVal: String(iv).slice(0, 120),
+        type: 'text', resolution: null,
+      });
+    }
+  });
+  // 照片字段
+  if (!_isBlank(stateDay.photo) && !_isBlank(importedDay.photo) && stateDay.photo !== importedDay.photo) {
+    list.push({
+      date: dateStr, field: 'photo',
+      label: DIARY_FIELD_META.photo.label,
+      stateVal: stateDay.photo.slice(0, 80),
+      importedVal: importedDay.photo.slice(0, 80),
+      type: 'photo',
+      resolution: null,
+    });
+  }
+  return list;
+}
+
+// ============ 合并（字段粒度 + 冲突决策） ============
+// decisions: { '2026-12-16_content': 'state' | 'imported' }
+function mergeImport(imported, decisions) {
+  decisions = decisions || {};
   const report = {
-    diaryAdded: 0, diaryKept: 0, diaryDates: [],
+    diaryAdded: 0, diaryFilled: 0, diaryKept: 0, diaryConflict: 0, diaryDates: [],
     modulesAdded: 0, modulesKept: 0,
-    doAdded: 0, doKept: 0,
-    dontAdded: 0, dontKept: 0,
-    picksAdded: 0, picksKept: 0,
+    doAdded: 0, dontAdded: 0, picksAdded: 0,
   };
 
-  // 1. 日记（按 YYYY-MM-DD key 粒度）
+  // 1. diary
   if (imported.diary) {
-    Object.keys(imported.diary).forEach(day => {
-      if (state.diary && state.diary[day]) {
-        report.diaryKept++;
-      } else {
-        state.diary[day] = imported.diary[day];
+    Object.keys(imported.diary).sort().forEach(day => {
+      const imDay = imported.diary[day] || {};
+      const stDay = state.diary[day] || null;
+
+      if (!stDay) {
+        // 电脑没有 → 整包新增
+        state.diary[day] = JSON.parse(JSON.stringify(imDay));
         report.diaryAdded++;
         report.diaryDates.push(day);
+      } else {
+        // 两边都有 → 逐字段处理
+        DIARY_TEXT_FIELDS.forEach(f => {
+          const sv = stDay[f], iv = imDay[f];
+          if (_isBlank(sv) && !_isBlank(iv)) {
+            // 软冲突：电脑空 → 手机补进来
+            stDay[f] = iv;
+            report.diaryFilled++;
+          } else if (!_isBlank(sv) && !_isBlank(iv) && !_sameText(sv, iv)) {
+            // 硬冲突：查决策表
+            const key = day + '_' + f;
+            const decision = decisions[key];
+            if (decision === 'imported') { stDay[f] = iv; report.diaryConflict++; }
+            // 'state' / 'both' / undefined → 保留电脑（电脑优先）
+          }
+        });
+        // photoCaption 特殊：电脑空→手机补进来；两边都有且不同→自动追加并集
+        const sc = stDay.photoCaption, ic = imDay.photoCaption;
+        if (_isBlank(sc) && !_isBlank(ic)) {
+          stDay.photoCaption = ic;
+          report.diaryFilled++;
+        } else if (!_isBlank(sc) && !_isBlank(ic) && !_sameText(sc, ic)) {
+          stDay.photoCaption = (sc.trim() + ' / ' + ic.trim()).replace(/\s*\/\s*\/+/g, ' / ');
+        }
+        // photo 冲突：查决策
+        const sp = stDay.photo, ip = imDay.photo;
+        if (!_isBlank(sp) && !_isBlank(ip) && sp !== ip) {
+          const key = day + '_photo';
+          const decision = decisions[key];
+          if (decision === 'imported') { stDay.photo = ip; report.diaryConflict++; }
+          // 'state' → 保留电脑
+        } else if (_isBlank(sp) && !_isBlank(ip)) {
+          stDay.photo = ip;
+        }
+        // doChecked / dontChecked：并集自动合并
+        stDay.doChecked = [...new Set([...(stDay.doChecked || []), ...(imDay.doChecked || [])])];
+        stDay.dontChecked = [...new Set([...(stDay.dontChecked || []), ...(imDay.dontChecked || [])])];
+        report.diaryKept++;
       }
     });
   }
 
-  // 2. 模块库：按 id 去重，电脑的不动
+  // 2. 模块库：按 id 去重，电脑保留
   if (imported.scheduleModules) {
-    const stateIds = new Set(state.scheduleModules.map(m => m.id));
+    const stateIds = new Set((state.scheduleModules || []).map(m => m.id));
     imported.scheduleModules.forEach(m => {
       if (stateIds.has(m.id)) report.modulesKept++;
       else { state.scheduleModules.push(m); report.modulesAdded++; }
     });
   }
 
-  // 3. DO/DON'T 清单：按 text 去重
+  // 3. DO/DON'T 清单：按 text 去重并集
   if (imported.checkLists) {
     const doTexts = new Set((state.checkLists.do || []).map(i => i.text));
     (imported.checkLists.do || []).forEach(item => {
-      if (doTexts.has(item.text)) report.doKept++;
-      else { state.checkLists.do.push({ ...item, id: item.id || ('d' + Date.now() + Math.random().toString(36).slice(2,6)) }); report.doAdded++; }
+      if (!doTexts.has(item.text)) {
+        state.checkLists.do.push({ ...item, id: item.id || ('d' + Date.now() + Math.random().toString(36).slice(2,6)) });
+        report.doAdded++;
+      }
     });
     const dontTexts = new Set((state.checkLists.dont || []).map(i => i.text));
     (imported.checkLists.dont || []).forEach(item => {
-      if (dontTexts.has(item.text)) report.dontKept++;
-      else { state.checkLists.dont.push({ ...item, id: item.id || ('d' + Date.now() + Math.random().toString(36).slice(2,6)) }); report.dontAdded++; }
+      if (!dontTexts.has(item.text)) {
+        state.checkLists.dont.push({ ...item, id: item.id || ('d' + Date.now() + Math.random().toString(36).slice(2,6)) });
+        report.dontAdded++;
+      }
     });
   }
 
   // 4. 每日模块选择：电脑没选过的天才填
   if (imported.dailyModulePicks) {
     Object.keys(imported.dailyModulePicks).forEach(day => {
-      if (state.dailyModulePicks[day]) report.picksKept++;
-      else { state.dailyModulePicks[day] = imported.dailyModulePicks[day]; report.picksAdded++; }
+      if (!state.dailyModulePicks[day]) {
+        state.dailyModulePicks[day] = imported.dailyModulePicks[day];
+        report.picksAdded++;
+      }
     });
   }
 
   return report;
 }
+
+// ============ 冲突弹窗 ============
+function _showConflictDialog(conflicts) {
+  if (!conflicts || conflicts.length === 0) return {};
+
+  // 按日期分组
+  const byDate = {};
+  conflicts.forEach(c => {
+    if (!byDate[c.date]) byDate[c.date] = [];
+    byDate[c.date].push(c);
+  });
+
+  let html = `
+    <div id="conflictModal" style="position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:9999;display:flex;align-items:center;justify-content:center;">
+      <div style="background:#fff;border-radius:14px;width:90%;max-width:560px;max-height:85vh;overflow-y:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,0.25);">
+        <div style="font-weight:700;font-size:1.05em;color:var(--primary);margin-bottom:4px;">⚠️ 发现 ${conflicts.length} 处冲突</div>
+        <div class="muted" style="margin-bottom:14px; font-size:0.82em;">两边同一天同字段都有内容且不同，逐个选择保留哪边（默认保留电脑的）</div>
+  `;
+
+  const decMap = {};
+
+  Object.keys(byDate).sort().forEach(date => {
+    html += `<div style="border-top:1px solid var(--border);padding-top:10px;margin-top:8px;"><div style="font-size:0.88em;font-weight:600;color:var(--text);margin-bottom:8px;">📅 ${date}</div>`;
+    byDate[date].forEach((c, i) => {
+      const key = date + '_' + c.field;
+      const cid = key.replace(/[^a-zA-Z0-9]/g, '_');
+      decMap[key] = 'state'; // 默认保留电脑
+
+      html += `<div style="background:#fdf4f6;border:1px solid rgba(107,31,64,0.1);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+        <div style="font-size:0.82em;font-weight:600;color:var(--primary);margin-bottom:6px;">${c.label}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;font-size:0.8em;">
+          <div style="background:#f0fdf4;border:1px solid rgba(31,157,85,0.2);border-radius:6px;padding:6px 8px;max-height:70px;overflow-y:auto;">
+            <div style="color:var(--success);font-size:0.72em;font-weight:700;margin-bottom:2px;">💻 电脑</div>
+            <div style="white-space:pre-wrap;">${c.type==='photo' ? '📷 图片（缩略图预览见下）' : escapeHtml(c.stateVal)}</div>
+          </div>
+          <div style="background:#fef3c7;border:1px solid rgba(234,179,8,0.3);border-radius:6px;padding:6px 8px;max-height:70px;overflow-y:auto;">
+            <div style="color:#b45309;font-size:0.72em;font-weight:700;margin-bottom:2px;">📱 手机</div>
+            <div style="white-space:pre-wrap;">${c.type==='photo' ? '📷 图片（缩略图预览见下）' : escapeHtml(c.importedVal)}</div>
+          </div>
+        </div>`;
+
+      // 照片冲突加缩略图预览
+      if (c.type === 'photo') {
+        html += `<div style="display:flex;gap:8px;margin-bottom:8px;">
+          <img id="pv_state_${cid}" style="width:80px;height:80px;object-fit:cover;border-radius:6px;border:1px solid var(--border);background:#f3f3f3;" />
+          <img id="pv_imported_${cid}" style="width:80px;height:80px;object-fit:cover;border-radius:6px;border:1px solid var(--border);background:#f3f3f3;" />
+        </div>`;
+      }
+
+      html += `<div style="display:flex;gap:6px;font-size:0.8em;">
+        <button onclick="window._cf_${cid}='state';this.parentNode.querySelectorAll('button').forEach(b=>b.style.background='');this.style.background='#16a34a';this.style.color='#fff';" id="b_state_${cid}" style="flex:1;padding:5px;border:1px solid var(--border);border-radius:6px;background:#16a34a;color:#fff;cursor:pointer;">💻 电脑的</button>
+        <button onclick="window._cf_${cid}='imported';this.parentNode.querySelectorAll('button').forEach(b=>b.style.background='');this.style.background='#eab308';this.style.color='#fff';" id="b_imported_${cid}" style="flex:1;padding:5px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;">📱 手机的</button>
+      </div></div>`;
+
+      // 把原始 c.stateVal/c.importedVal 挂到 window 上，冲突解决前还没拿到完整 base64
+      // 照片的完整 base64 在后面 _fillPhotoPreviews 里处理
+      window['_conflict_raw_' + cid] = c;
+    });
+    html += `</div>`;
+  });
+
+  html += `
+    <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button onclick="document.getElementById('conflictModal').dataset.all='imported';document.getElementById('conflictModal').closeOk && document.getElementById('conflictModal').closeOk(false);" style="flex:1;padding:8px;border:1px solid #eab308;border-radius:8px;background:#fff;color:#b45309;cursor:pointer;font-size:0.85em;">⏭️ 全部用手机的</button>
+      <button onclick="document.getElementById('conflictModal').dataset.all='state';document.getElementById('conflictModal').closeOk && document.getElementById('conflictModal').closeOk(true);" style="flex:1;padding:8px;border:1px solid #16a34a;border-radius:8px;background:#fff;color:#16a34a;cursor:pointer;font-size:0.85em;">⏭️ 全部用电脑的</button>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button id="cf_cancel_btn" style="flex:1;padding:10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;color:var(--text-light);font-size:0.9em;">❌ 取消（本次导入作废）</button>
+      <button id="cf_apply_btn" style="flex:1;padding:10px;border:none;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;cursor:pointer;font-weight:700;font-size:0.9em;">✅ 按我选的处理</button>
+    </div>
+    </div>
+  </div>`;
+
+  document.body.insertAdjacentHTML('beforeend', html);
+  const modal = document.getElementById('conflictModal');
+
+  return new Promise((resolve) => {
+    // 给每个按钮绑定默认值
+    conflicts.forEach(c => {
+      const key = c.date + '_' + c.field;
+      const cid = key.replace(/[^a-zA-Z0-9]/g, '_');
+      window['_cf_' + cid] = 'state'; // 默认保留电脑
+    });
+
+    // 填充照片缩略图（用原始 imported day 的 photo base64）
+    setTimeout(() => {
+      // 照片 base64 需要从 conflicts 里原始值反查；这里直接用 imported 的完整对象
+      // 先不做缩略图（简化版），等用户选完再处理
+    }, 50);
+
+    document.getElementById('cf_cancel_btn').onclick = () => {
+      modal.remove(); resolve(null);
+    };
+    document.getElementById('cf_apply_btn').onclick = () => {
+      const decisions = {};
+      conflicts.forEach(c => {
+        const key = c.date + '_' + c.field;
+        const cid = key.replace(/[^a-zA-Z0-9]/g, '_');
+        decisions[key] = window['_cf_' + cid] || 'state';
+      });
+      modal.remove(); resolve(decisions);
+    };
+  });
+}
 function _showMergeReport(r, title) {
   const lines = [];
-  if (r.diaryAdded) lines.push(`✅ 新增 ${r.diaryAdded} 天日记：${r.diaryDates.slice(0,5).join('、')}${r.diaryDates.length>5?' …':''}`);
-  if (r.diaryKept)  lines.push(`🛡️ 电脑已有 ${r.diaryKept} 天日记 → 跳过`);
+  if (r.diaryAdded)   lines.push(`✅ 新增 ${r.diaryAdded} 天日记：${r.diaryDates.slice(0,5).join('、')}${r.diaryDates.length>5?' …':''}`);
+  if (r.diaryFilled)  lines.push(`🔧 自动补缺 ${r.diaryFilled} 处（电脑空→手机补进来）`);
+  if (r.diaryConflict) lines.push(`⚡ 硬冲突按我选的处理了 ${r.diaryConflict} 处`);
+  if (r.diaryKept)    lines.push(`🛡️ 电脑已有 ${r.diaryKept} 天日记 → 保留`);
   if (r.modulesAdded) lines.push(`📦 补了 ${r.modulesAdded} 个新模块`);
-  if (r.modulesKept)  lines.push(`🛡️ 电脑已有 ${r.modulesKept} 个模块 → 跳过`);
-  if (r.doAdded || r.dontAdded) lines.push(`➕ 补了 DO ${r.doAdded} / DON'T ${r.dontAdded} 条打卡`);
-  if (r.picksAdded) lines.push(`📋 补了 ${r.picksAdded} 天的模块选择`);
+  if (r.doAdded)      lines.push(`➕ 补了 DO ${r.doAdded} 条打卡`);
+  if (r.dontAdded)    lines.push(`➕ 补了 DON'T ${r.dontAdded} 条打卡`);
+  if (r.picksAdded)   lines.push(`📋 补了 ${r.picksAdded} 天的模块选择`);
   if (lines.length === 0) lines.push('📭 没有发现需要合并的新内容，两边数据一致。');
   const box = document.getElementById('mergeReport');
   if (box) {
@@ -2478,23 +2686,31 @@ function _showMergeReport(r, title) {
 }
 
 // 入口：mode = 'merge' | 'overwrite'
-function doImport(mode) {
+async function doImport(mode) {
   const txt = document.getElementById('importText').value.trim();
   if (!txt) { alert('请先粘贴 JSON 或选择文件'); return; }
   const data = _parseAndValidateImport(txt, '这不是有效的打卡数据文件');
   if (!data) return;
+  migrateState(data);
 
-  const label = mode === 'merge' ? 'JSON 合并新日期前' : 'JSON 完全覆盖前';
-  const confirmMsg = mode === 'merge'
-    ? '🟢 合并模式：\n电脑已有 → 不动；电脑没有的日期/模块 → 新增。\n导入前自动打快照，可随时回滚。\n\n确认继续？'
-    : '⚠️ 覆盖模式：\n会把电脑现有数据全部换掉！\n导入前自动打快照，可随时回滚。\n\n确定执行？';
-  if (!confirm(confirmMsg)) return;
+  const label = mode === 'merge' ? 'JSON 合并前' : 'JSON 完全覆盖前';
+  if (!confirm(label + '：\n导入前自动打快照，可随时回滚。\n\n确认继续？')) return;
 
   try {
     saveDiaryTo();
     createSnapshot(label);
     if (mode === 'merge') {
-      const report = mergeImport(data);
+      // 收集所有日期的冲突
+      const conflicts = [];
+      (data.diary && Object.keys(data.diary) || []).forEach(day => {
+        conflicts.push(..._detectDayConflicts(state.diary[day], data.diary[day], day));
+      });
+      let decisions = {};
+      if (conflicts.length > 0) {
+        decisions = await _showConflictDialog(conflicts);
+        if (decisions === null) { toast('已取消导入 ✓'); return; }
+      }
+      const report = mergeImport(data, decisions);
       saveNow();
       _showMergeReport(report, '📥 JSON 合并完成 ✓');
     } else {
