@@ -337,49 +337,57 @@
   }
 
   /* ============ 打卡清单 ============ */
-  .checklist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .checklist-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    min-height: 0;
+  }
   .checklist-col h4 {
-    margin-bottom: 10px; padding-bottom: 6px;
-    font-size: 0.9em; font-weight: 700; letter-spacing: 0.02em;
+    margin-bottom: 8px; padding-bottom: 4px;
+    font-size: 0.85em; font-weight: 700; letter-spacing: 0.02em;
   }
   .checklist-col:first-child h4 { color: var(--success); border-bottom: 2px solid rgba(31,157,85,0.2); }
   .checklist-col:last-child h4 { color: var(--danger); border-bottom: 2px solid rgba(224,69,69,0.2); }
-  .checklist-col#doList, .checklist-col#dontList { /* 保留但不用，下面用新的 */ }
-  #doList, #dontList { display: flex; flex-wrap: wrap; gap: 6px; }
+  #doList, #dontList {
+    display: flex; flex-wrap: wrap; gap: 5px;
+    min-width: 0; min-height: 0; align-content: flex-start;
+  }
   .checklist-item {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 4px 9px; border-radius: 14px;
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 8px; border-radius: 12px;
     font-size: 0.82em; line-height: 1.4;
     background: #f0fdf4; border: 1px solid rgba(31,157,85,0.18);
     color: #166534;
-    white-space: nowrap; max-width: 100%;
+    white-space: nowrap;
     transition: all 0.15s;
     cursor: default;
+    flex: 0 0 auto;
+    max-width: calc(100% - 2px);
   }
   #dontList .checklist-item {
     background: #fef2f2; border-color: rgba(224,69,69,0.18); color: #991b1b;
   }
   .checklist-item:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   .checklist-item input[type="checkbox"] {
-    width: 14px; height: 14px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--success);
+    width: 13px; height: 13px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--success);
   }
   #dontList .checklist-item input[type="checkbox"] { accent-color: var(--danger); }
   .checklist-item .text {
     font-size: 0.82em; padding: 0 2px; border-radius: 3px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    max-width: 160px; min-width: 30px;
+    max-width: 120px; min-width: 20px;
     transition: background 0.15s;
+    flex: 1 1 auto;
   }
   .checklist-item .text[contenteditable="true"]:hover,
   .checklist-item .text[contenteditable="true"]:focus {
     background: rgba(236,72,153,0.08); outline: none; max-width: none;
-    white-space: normal;
+    white-space: normal; min-width: 100%;
   }
   .checklist-item input[type="checkbox"]:checked ~ .text {
     color: #a1a1aa; text-decoration: line-through;
   }
   .score-line {
-    margin-top: 14px; padding: 8px 12px;
+    margin-top: 12px; padding: 8px 12px;
     border-top: 1px solid var(--border);
     font-size: 0.82em; color: var(--text-light); text-align: center;
     background: linear-gradient(90deg, rgba(230,126,34,0.05) 0%, transparent 100%);
@@ -833,7 +841,6 @@
     <button class="icon-btn" title="下一天" onclick="goDate(1)">▶</button>
     <button class="icon-btn" title="保存" onclick="saveData()">💾</button>
     <button class="icon-btn" title="导出/导入" onclick="openModal('modalExport')">📤</button>
-    <button class="icon-btn" title="同步" onclick="openModal('modalSync')">🔄</button>
     <button class="icon-btn" title="回到主界面" onclick="backToHome()" style="background:#fff; color:var(--primary); font-weight:700;">📋</button>
   </div>
 </div>
@@ -1080,115 +1087,53 @@
 <!-- ============ 导出 Modal ============ -->
 <div class="modal-backdrop" id="modalExport">
   <div class="modal">
-    <h3>📤 导出 / 📥 导入 / 💾 备份状态</h3>
-    <!-- 备份状态卡片 -->
-    <div id="backupStatusCard" style="background:#fdf4f6; border:1px solid #f5d7df; border-radius:10px; padding:12px 14px; margin-bottom:14px; font-size:0.85em;"></div>
+    <h3>📤 导出 · 📥 导入</h3>
 
-    <div class="export-panel">
-      <!-- Word 导出 -->
-      <div style="border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 14px;">
-        <div class="field-label" style="font-size:1em; color:var(--primary);">📄 导出 Word (.docx)</div>
-        <div class="export-group">
-          <label>从</label>
-          <input type="date" id="wordStart">
-          <label>到</label>
-          <input type="date" id="wordEnd">
-        </div>
-        <div class="export-group">
-          <button class="btn" onclick="exportWord()">📄 导出 Word</button>
-          <button class="btn ghost" onclick="document.getElementById('wordStart').value = document.getElementById('wordEnd').value = todayStr();">单天模式</button>
-          <button class="btn ghost" onclick="quickRange(7)">最近 7 天</button>
-          <button class="btn ghost" onclick="quickRange(30)">最近 30 天</button>
-        </div>
+    <!-- 1. Word 导出 -->
+    <div class="export-group" style="border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:14px;">
+      <div class="field-label" style="font-size:0.95em;">📄 导出 Word (.docx)</div>
+      <div class="export-group">
+        <input type="date" id="wordStart">
+        <span class="muted">→</span>
+        <input type="date" id="wordEnd">
       </div>
-
-      <!-- JSON 导入导出 -->
-      <div>
-        <div class="field-label" style="font-size:1em; color:var(--primary);">⚙️ JSON 数据备份（推荐）</div>
-        <div class="muted" style="margin-bottom:8px;">下载 → 上传到坚果云/百度网盘 → 另一台设备下载 → 选择文件导入</div>
-        <div class="export-group">
-          <button class="btn" onclick="downloadJSON()">⬇️ 下载 JSON 文件</button>
-          <button class="btn ghost" onclick="copyToClipboard()">📋 复制到剪贴板</button>
-          <button class="btn ghost" onclick="forceCreateBackup()">🔒 立刻创建本地备份点</button>
-        </div>
-        <!-- 文件导入：与照片上传相同的已验证方案（1×1px input + addEventListener，规避 iOS 对 display:none / 内联 onclick 的拦截） -->
-        <div class="field-label">📁 从文件导入（推荐）</div>
-        <input type="file" id="importFileInput" accept=".json,application/json,.txt"
-               style="position:fixed; left:0; top:0; width:1px; height:1px; opacity:0.01; z-index:-1;"
-               onchange="handleImportFile(this)" tabindex="-1">
-        <div class="export-group">
-          <button class="btn" id="importFileBtn">📁 选择 JSON 文件…</button>
-        </div>
-        <div class="field-label">📥 粘贴 JSON 导入</div>
-        <textarea class="import-textarea" id="importText" placeholder="粘贴 JSON 数据在这里...（选择文件后会自动填入）"></textarea>
-        <div class="export-group">
-          <button class="btn" onclick="doImport('merge')">🟢 合并新日期（电脑优先，安全）</button>
-          <button class="btn danger" style="background:#e04545;" onclick="doImport('overwrite')">⚠️ 完全覆盖</button>
-        </div>
-      </div>
-
-      <!-- 本地快照：导入/恢复前自动留底，可一键回滚 -->
-      <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
-        <div class="field-label" style="font-size:1em; color:var(--primary);">🕘 本地快照（最多保留 5 份）</div>
-        <div id="snapshotList"></div>
-      </div>
-
-      <!-- 云端自动备份：GitHub 仓库 data/backup.json 覆盖式存储 -->
-      <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
-        <div class="field-label" style="font-size:1em; color:var(--primary);">☁️ 云端自动备份</div>
-        <div class="muted" style="margin-bottom:8px;">配置后每次保存都会自动上传到你的 GitHub 仓库 <b>data/backup.json</b>（覆盖式）。换手机/清缓存后，配好 Token 一键找回全部数据。</div>
-        <div id="cloudStatus" style="font-size:0.82em; margin-bottom:8px;"></div>
-        <div class="export-group">
-          <input type="password" id="cloudTokenInput" placeholder="粘贴 GitHub Token（只存本机，不上传代码）" style="flex:1; min-width:180px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; font-size:0.85em;">
-          <button class="btn ghost" onclick="saveCloudToken()">保存 Token</button>
-        </div>
-        <div class="export-group">
-          <button class="btn" onclick="cloudUpload()">⬆️ 立即上传到云端</button>
-          <button class="btn ghost" onclick="cloudDownload()">⬇️ 从云端恢复</button>
-        </div>
+      <div class="export-group">
+        <button class="btn" onclick="exportWord()">📄 导出 Word</button>
+        <button class="btn ghost" onclick="quickRange(7)">最近 7 天</button>
+        <button class="btn ghost" onclick="quickRange(30)">最近 30 天</button>
       </div>
     </div>
-    <div class="export-group" style="margin-top:12px; justify-content:flex-end;">
+
+    <!-- 2. JSON 导出 -->
+    <div class="export-group" style="border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:14px;">
+      <div class="field-label" style="font-size:0.95em;">💾 JSON 数据备份</div>
+      <div class="muted" style="margin-bottom:8px;">整包下载 → 存百度网盘/坚果云 → 另一台设备导入</div>
+      <div class="export-group">
+        <button class="btn" onclick="downloadJSON()">⬇️ 下载 JSON 文件</button>
+        <button class="btn ghost" onclick="copyToClipboard()">📋 复制到剪贴板</button>
+      </div>
+    </div>
+
+    <!-- 3. JSON 导入（自动合并，只补不覆盖） -->
+    <div class="export-group">
+      <div class="field-label" style="font-size:0.95em;">📥 导入 JSON（自动合并，不会覆盖已有数据）</div>
+      <div class="muted" style="margin-bottom:8px;">电脑有 → 跳过；电脑没有 → 新增。安全。</div>
+      <!-- 已验证的 iOS 兼容文件导入方案 -->
+      <input type="file" id="importFileInput" accept=".json,application/json,.txt"
+             style="position:fixed; left:0; top:0; width:1px; height:1px; opacity:0.01; z-index:-1;"
+             onchange="handleImportFile(this)" tabindex="-1">
+      <div class="export-group">
+        <button class="btn" id="importFileBtn">📁 选 JSON 文件导入</button>
+      </div>
+      <textarea class="import-textarea" id="importText" placeholder="或粘贴 JSON 数据在这里..."></textarea>
+      <div class="export-group">
+        <button class="btn" onclick="doImport('merge')">🟢 合并导入（只补不覆盖）</button>
+      </div>
+      <div id="mergeReport" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="export-group" style="margin-top:14px; justify-content:flex-end;">
       <button class="btn ghost" onclick="closeModal('modalExport')">关闭</button>
-    </div>
-  </div>
-</div>
-
-<!-- ============ 同步 Modal ============ -->
-<div class="modal-backdrop" id="modalSync">
-  <div class="modal">
-    <h3>🔄 跨设备同步</h3>
-    <div class="sync-panel">
-      <div style="background:#fff9e6; border:1px solid #f3d99a; border-radius:8px; padding:10px 12px; font-size:0.85em; color:#8b7336;">
-        💡 最简单的办法：在一台设备点「复制」，在另一台设备粘贴后点「导入」。
-        也可以用下面的一键配对（A 设备点生成码 → 发给 B 设备 → B 设备粘贴）。
-      </div>
-
-      <div>
-        <div class="field-label">A 端（导出码）：</div>
-        <div class="sync-row">
-          <button class="btn ghost" onclick="copyPairCode()">生成并复制同步码</button>
-        </div>
-      </div>
-
-      <div>
-        <div class="field-label">B 端（导入码）：</div>
-        <textarea id="pairCodeInput" placeholder="把 A 端生成的同步码粘贴进来..."></textarea>
-        <div class="sync-row">
-          <button class="btn" onclick="importPairCode('merge')">🟢 合并新日期（电脑优先）</button>
-          <button class="btn ghost" onclick="importPairCode('overwrite')">⚠️ 完全覆盖</button>
-        </div>
-      </div>
-
-      <div style="border-top:1px solid var(--border); padding-top:12px; margin-top:8px;">
-        <div class="field-label" style="font-size:0.9em;">⚠️ 危险操作</div>
-        <div class="sync-row">
-          <button class="btn danger" onclick="clearAll()">清空全部数据</button>
-        </div>
-      </div>
-    </div>
-    <div class="sync-row" style="margin-top:14px; justify-content:flex-end;">
-      <button class="btn ghost" onclick="closeModal('modalSync')">关闭</button>
     </div>
   </div>
 </div>
@@ -2524,7 +2469,12 @@ function _showMergeReport(r, title) {
   if (r.doAdded || r.dontAdded) lines.push(`➕ 补了 DO ${r.doAdded} / DON'T ${r.dontAdded} 条打卡`);
   if (r.picksAdded) lines.push(`📋 补了 ${r.picksAdded} 天的模块选择`);
   if (lines.length === 0) lines.push('📭 没有发现需要合并的新内容，两边数据一致。');
-  alert(title + '\n\n' + lines.join('\n'));
+  const box = document.getElementById('mergeReport');
+  if (box) {
+    box.innerHTML = `<div style="background:#f0fdf4; border:1px solid rgba(31,157,85,0.25); border-radius:8px; padding:10px 12px; font-size:0.85em; color:#166534; line-height:1.7;"><b style="color:var(--primary);">${title}</b><br>${lines.map(l=>escapeHtml(l)).join('<br>')}</div>`;
+  } else {
+    alert(title + '\n\n' + lines.join('\n'));
+  }
 }
 
 // 入口：mode = 'merge' | 'overwrite'
@@ -2621,10 +2571,11 @@ function importPairCode(mode) {
    Modal
    ============================================================ */
 function openModal(id) {
-  document.getElementById(id).classList.add('show');
-  if (id === 'modalExport') { renderBackupStatus(); renderSnapshotList(); renderCloudStatus(); }
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add('show');
 }
-function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove('show'); }
 document.querySelectorAll('.modal-backdrop').forEach(m => {
   m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('show'); });
 });
