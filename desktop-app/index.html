@@ -325,13 +325,15 @@
   .book-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; }
   .book-field { display: flex; flex-direction: column; font-size: 0.82em; }
   .book-field label { color: var(--text-light); margin-bottom: 3px; font-weight: 500; font-size: 0.78em; letter-spacing: 0.03em; }
-  .book-field [contenteditable="true"] {
-    padding: 4px 8px; border-radius: 6px; min-height: 26px;
+  .book-field input, .book-field textarea {
+    padding: 6px 10px; border-radius: 6px; min-height: 28px;
     background: rgba(0,0,0,0.015); border: 1px solid transparent;
-    transition: all 0.15s;
+    transition: all 0.15s; font: inherit; color: inherit; width: 100%;
+    font-size: 0.95em;
   }
-  .book-field [contenteditable="true"]:hover { background: rgba(236,72,153,0.06); }
-  .book-field [contenteditable="true"]:focus {
+  .book-field textarea { resize: vertical; min-height: 60px; font-family: inherit; }
+  .book-field input:hover, .book-field textarea:hover { background: rgba(236,72,153,0.06); }
+  .book-field input:focus, .book-field textarea:focus {
     outline: none; border-color: var(--accent);
     background: white; box-shadow: 0 0 0 3px rgba(236,72,153,0.18);
   }
@@ -610,10 +612,14 @@
     color: #4a3d1c;
     font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
     text-align: justify;
+    width: 100%; padding: 12px 14px;
+    background: rgba(255,255,255,0.6);
+    border: 1px dashed #d4b46a;
+    border-radius: 8px;
+    resize: vertical;
   }
-  .zeng-text [contenteditable="true"]:focus {
-    background: rgba(255,255,255,0.7); outline: 2px dashed #d4b46a;
-    padding: 2px 6px; border-radius: 4px;
+  .zeng-text:focus {
+    background: white; outline: 2px dashed #d4b46a;
   }
 
   /* ============ 历史 ============ */
@@ -1045,7 +1051,7 @@
       </div>
       <div class="zeng-wrap">
         <div class="zeng-title">✦ 曾国藩每日十二条 ✦</div>
-        <div class="zeng-text" contenteditable="true" id="zengText"></div>
+        <textarea class="zeng-text" id="zengText" rows="12"></textarea>
       </div>
     </div>
 
@@ -1156,7 +1162,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.1</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1917,30 +1923,30 @@ function renderBooks() {
       </div>
       <div class="book-grid">
         <div class="book-field"><label>书名</label>
-          <div contenteditable="true" data-bid="${b.id}" data-k="name">${escapeHtml(b.name||'')}</div>
+          <input type="text" data-bid="${b.id}" data-k="name" value="${escapeHtml(b.name||'')}">
         </div>
         <div class="book-field"><label>类型</label>
-          <div contenteditable="true" data-bid="${b.id}" data-k="type">${escapeHtml(b.type||'')}</div>
+          <input type="text" data-bid="${b.id}" data-k="type" value="${escapeHtml(b.type||'')}">
         </div>
         <div class="book-field"><label>阅读时段</label>
-          <div contenteditable="true" data-bid="${b.id}" data-k="time">${escapeHtml(b.time||'')}</div>
+          <input type="text" data-bid="${b.id}" data-k="time" value="${escapeHtml(b.time||'')}">
         </div>
         <div class="book-field"><label>阅读目的</label>
-          <div contenteditable="true" data-bid="${b.id}" data-k="purpose">${escapeHtml(b.purpose||'')}</div>
+          <input type="text" data-bid="${b.id}" data-k="purpose" value="${escapeHtml(b.purpose||'')}">
         </div>
         <div class="book-field" style="grid-column:1/-1;"><label>备注 / 观察</label>
-          <div contenteditable="true" data-bid="${b.id}" data-k="note">${escapeHtml(b.note||'')}</div>
+          <textarea data-bid="${b.id}" data-k="note" rows="2">${escapeHtml(b.note||'')}</textarea>
         </div>
       </div>
     `;
     list.appendChild(el);
   });
 
-  // 绑定编辑
-  list.querySelectorAll('[contenteditable="true"]').forEach(el => {
-    el.addEventListener('blur', (e) => {
+  // 绑定编辑（实时保存，Android IME 兼容）
+  list.querySelectorAll('input, textarea').forEach(el => {
+    el.addEventListener('input', (e) => {
       const b = state.books.find(x => x.id === e.target.dataset.bid);
-      if (b) b[e.target.dataset.k] = e.target.textContent.trim();
+      if (b) b[e.target.dataset.k] = e.target.value;
       autoSave();
     });
   });
@@ -1968,7 +1974,7 @@ document.addEventListener('input', (e) => {
    曾国藩/金句视图
    ============================================================ */
 function renderNotes() {
-  document.getElementById('zengText').textContent = state.zengText || DEFAULT_ZENG;
+  document.getElementById('zengText').value = state.zengText || DEFAULT_ZENG;
   document.getElementById('quotesText').value = state.quotesText || DEFAULT_QUOTES;
 }
 
