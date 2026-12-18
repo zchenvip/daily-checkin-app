@@ -337,54 +337,51 @@
   }
 
   /* ============ 打卡清单 ============ */
-  .checklist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .checklist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   .checklist-col h4 {
-    margin-bottom: 12px; padding-bottom: 8px;
-    font-size: 0.95em; font-weight: 700; letter-spacing: 0.02em;
+    margin-bottom: 10px; padding-bottom: 6px;
+    font-size: 0.9em; font-weight: 700; letter-spacing: 0.02em;
   }
   .checklist-col:first-child h4 { color: var(--success); border-bottom: 2px solid rgba(31,157,85,0.2); }
   .checklist-col:last-child h4 { color: var(--danger); border-bottom: 2px solid rgba(224,69,69,0.2); }
+  .checklist-col#doList, .checklist-col#dontList { /* 保留但不用，下面用新的 */ }
+  #doList, #dontList { display: flex; flex-wrap: wrap; gap: 6px; }
   .checklist-item {
-    display: flex; align-items: flex-start; gap: 10px;
-    padding: 10px 8px; border-bottom: 1px solid var(--border);
-    border-radius: 6px;
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 9px; border-radius: 14px;
+    font-size: 0.82em; line-height: 1.4;
+    background: #f0fdf4; border: 1px solid rgba(31,157,85,0.18);
+    color: #166534;
+    white-space: nowrap; max-width: 100%;
+    transition: all 0.15s;
+    cursor: default;
+  }
+  #dontList .checklist-item {
+    background: #fef2f2; border-color: rgba(224,69,69,0.18); color: #991b1b;
+  }
+  .checklist-item:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+  .checklist-item input[type="checkbox"] {
+    width: 14px; height: 14px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--success);
+  }
+  #dontList .checklist-item input[type="checkbox"] { accent-color: var(--danger); }
+  .checklist-item .text {
+    font-size: 0.82em; padding: 0 2px; border-radius: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    max-width: 160px; min-width: 30px;
     transition: background 0.15s;
   }
-  .checklist-item:hover { background: rgba(79,126,247,0.03); }
-  .checklist-item input[type="checkbox"] {
-    width: 18px; height: 18px; flex-shrink: 0; margin-top: 4px; cursor: pointer;
-    accent-color: var(--accent);
-    transition: transform 0.15s;
-  }
-  .checklist-item input[type="checkbox"]:hover { transform: scale(1.1); }
-  .checklist-item .num {
-    color: var(--text-light); font-weight: 600; min-width: 22px; font-size: 0.88em;
-    font-variant-numeric: tabular-nums;
-  }
-  .checklist-item .text {
-    flex: 1; font-size: 0.9em; padding: 2px 6px; border-radius: 4px;
-    transition: all 0.15s;
-  }
-  .checklist-item .text[contenteditable="true"]:hover {
-    background: rgba(236,72,153,0.05); cursor: text;
+  .checklist-item .text[contenteditable="true"]:hover,
+  .checklist-item .text[contenteditable="true"]:focus {
+    background: rgba(236,72,153,0.08); outline: none; max-width: none;
+    white-space: normal;
   }
   .checklist-item input[type="checkbox"]:checked ~ .text {
-    color: #9ca3af; text-decoration: line-through;
+    color: #a1a1aa; text-decoration: line-through;
   }
-  .checklist-item input[type="checkbox"]:checked + .num + .text {
-    color: #9ca3af; text-decoration: line-through;
-  }
-  .checklist-item .del {
-    color: var(--text-light); background: none; border: none; cursor: pointer;
-    font-size: 0.85em; padding: 0; line-height: 1;
-    opacity: 0.4; transition: all 0.15s;
-  }
-  .checklist-item:hover .del { opacity: 0.7; }
-  .checklist-item .del:hover { color: var(--danger); opacity: 1; }
   .score-line {
-    margin-top: 16px; padding: 10px 12px;
+    margin-top: 14px; padding: 8px 12px;
     border-top: 1px solid var(--border);
-    font-size: 0.85em; color: var(--text-light); text-align: center;
+    font-size: 0.82em; color: var(--text-light); text-align: center;
     background: linear-gradient(90deg, rgba(230,126,34,0.05) 0%, transparent 100%);
     border-radius: 8px;
   }
@@ -953,7 +950,6 @@
         <div class="edit-toolbar">
           <button class="btn ghost" onclick="addCheckItem('do')">+ DO 条目</button>
           <button class="btn ghost" onclick="addCheckItem('dont')">+ DON'T 条目</button>
-          <button class="btn ghost" onclick="resetToday()">🔄 重置今日打卡</button>
         </div>
         <div class="score-line">
           满分 100 分（完成一项 +5）；不到 75 分，两天不允许花一分钱
@@ -2144,17 +2140,12 @@ function renderChecklist() {
   state.checkLists.dont.forEach(item => dontList.appendChild(buildCheckRow(item, day.dontChecked||[], 'dont')));
 }
 function buildCheckRow(item, checkedArr, group) {
-  const idx = group === 'do'
-    ? state.checkLists.do.findIndex(x=>x.id===item.id)+1
-    : state.checkLists.dont.findIndex(x=>x.id===item.id)+1;
   const div = document.createElement('div');
   div.className = 'checklist-item';
   const checked = checkedArr.includes(item.id);
   div.innerHTML = `
     <input type="checkbox" data-id="${item.id}" data-group="${group}" ${checked?'checked':''}>
-    <span class="num">${idx}</span>
     <span class="text" contenteditable="true" data-id="${item.id}" data-group="${group}">${escapeHtml(item.text)}</span>
-    <button class="del" data-del="${item.id}" data-group="${group}">✕</button>
   `;
   div.querySelector('input').addEventListener('change', (e) => {
     const day = getDayDiary(displayedDate);
@@ -2162,7 +2153,6 @@ function buildCheckRow(item, checkedArr, group) {
     if (!day[key]) day[key] = [];
     if (e.target.checked && !day[key].includes(item.id)) day[key].push(item.id);
     else day[key] = day[key].filter(x => x !== item.id);
-    // 重新渲染看板的进度条和得分
     renderKanban();
     autoSave();
   });
@@ -2171,16 +2161,6 @@ function buildCheckRow(item, checkedArr, group) {
     const it = list.find(x => x.id === item.id);
     if (it) it.text = e.target.textContent.trim();
     autoSave();
-  });
-  div.querySelector('.del').addEventListener('click', () => {
-    if (!confirm('删除这一条？')) return;
-    const list = group === 'do' ? 'do' : 'dont';
-    state.checkLists[list] = state.checkLists[list].filter(x => x.id !== item.id);
-    Object.values(state.diary).forEach(day => {
-      day.doChecked = (day.doChecked||[]).filter(x => x !== item.id);
-      day.dontChecked = (day.dontChecked||[]).filter(x => x !== item.id);
-    });
-    autoSave(); renderAll();
   });
   return div;
 }
