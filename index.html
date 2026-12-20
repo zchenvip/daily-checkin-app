@@ -2397,18 +2397,70 @@ function generateWord(startStr, endStr) {
 function downloadJSON() {
   saveDiaryTo();
   const json = JSON.stringify(state, null, 2);
-  const blob = new Blob([json], {type: 'application/json'});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = `daily-checkin-backup-${todayStr()}.json`;
-  a.click(); URL.revokeObjectURL(url);
-  // 记录导出时间，用于定时提醒
+  const filename = `daily-checkin-backup-${todayStr()}.json`;
+  const isCapacitor = typeof window.Capacitor !== 'undefined';
+
+  // 记录导出时间
   try {
     const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
     meta.lastExport = new Date().toISOString();
     localStorage.setItem(META_KEY, JSON.stringify(meta));
   } catch(e){}
-  toast('已下载 JSON，记得上传网盘');
+
+  if (isCapacitor) {
+    // APK 环境：优先用原生 Filesystem 写到 Downloads
+    try {
+      const Filesystem = window.Capacitor.Plugins.Filesystem;
+      if (Filesystem && Filesystem.writeFile) {
+        Filesystem.writeFile({
+          path: filename,
+          data: btoa(unescape(encodeURIComponent(json))),
+          directory: 'DOCUMENTS'
+        }).then(() => {
+          toast('✅ 已保存到手机 Documents/每日打卡 文件夹');
+        }).catch(err => {
+          console.warn('Filesystem 失败，用 Share:', err);
+          tryShare(filename, json);
+        });
+        return;
+      }
+    } catch(e) { console.warn('Filesystem 不可用', e); }
+    tryShare(filename, json);
+  } else {
+    // 浏览器环境：原来的 blob 下载
+    const blob = new Blob([json], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    a.click(); URL.revokeObjectURL(url);
+    toast('已下载 JSON');
+  }
+}
+function tryShare(filename, json) {
+  try {
+    const Share = window.Capacitor.Plugins.Share;
+    if (Share && Share.share) {
+      Share.share({
+        title: '每日打卡备份 ' + filename,
+        text: '每日打卡数据备份',
+        files: [new File([json], filename, {type: 'application/json'})]
+      }).then(() => {
+        toast('✅ 已分享，选择"存储到文件"或发送到网盘');
+      }).catch(() => fallbackToast());
+      return;
+    }
+  } catch(e){}
+  fallbackToast();
+}
+function fallbackToast() {
+  // 最后兜底：复制到剪贴板
+  try {
+    saveDiaryTo();
+    const str = JSON.stringify(state);
+    navigator.clipboard.writeText(str).then(() => {
+      toast('JSON 已复制！粘贴到文件管理器新建 .json 文件即可');
+    }).catch(() => toast('长按文字区域复制内容'));
+  } catch(e) { toast('请手动复制内容到文件'); }
 }
 async function copyToClipboard() {
   saveDiaryTo();

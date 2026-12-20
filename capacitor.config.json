@@ -13,6 +13,9 @@
       "launchShowDuration": 800,
       "backgroundColor": "#fce7f3",
       "showSpinner": false
+    },
+    "Filesystem": {
+      "androidExcludeFiles": []
     }
   }
 }
