@@ -339,7 +339,7 @@
   }
 
   /* ============ 打卡清单 ============ */
-  .card-body { overflow: hidden; min-width: 0; max-width: 100%; }
+  .card-body { min-width: 0; max-width: 100%; overflow: visible; }
   .checklist-grid {
     display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
     min-height: 0; min-width: 0; max-width: 100%;
@@ -348,7 +348,7 @@
   .checklist-grid > * {
     min-width: 0 !important;
     max-width: 100%;
-    overflow: hidden;
+    overflow: visible;
   }
   .checklist-grid > * > h4 {
     margin-bottom: 8px; padding-bottom: 4px;
@@ -360,19 +360,18 @@
   #doList, #dontList {
     display: flex; flex-wrap: wrap; gap: 5px;
     min-width: 0; min-height: 0; align-content: flex-start;
-    max-width: 100%; overflow: hidden;
+    max-width: 100%;
   }
   .checklist-item {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 3px 8px; border-radius: 12px;
-    font-size: 0.82em; line-height: 1.4;
+    padding: 4px 10px; border-radius: 12px;
+    font-size: 0.82em; line-height: 1.5;
     background: #f0fdf4; border: 1px solid rgba(31,157,85,0.18);
     color: #166534;
     transition: all 0.15s;
     cursor: default;
     flex: 0 1 auto;
     min-width: 0; max-width: 100%;
-    overflow: hidden;
     box-sizing: border-box;
   }
   #dontList .checklist-item {
@@ -380,16 +379,18 @@
   }
   .checklist-item:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   .checklist-item input[type="checkbox"] {
-    width: 13px; height: 13px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--success);
+    width: 14px; height: 14px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--success);
   }
   #dontList .checklist-item input[type="checkbox"] { accent-color: var(--danger); }
   .checklist-item .text-input {
     font-size: 0.82em; padding: 2px 6px; border-radius: 4px;
     border: 1px solid transparent; background: transparent;
-    flex: 1 1 0; min-width: 0; max-width: 100%; width: 100%;
+    flex: 1 1 auto; min-width: 20px; width: auto;
     transition: all 0.15s; color: inherit; font: inherit;
     outline: none;
     box-sizing: border-box;
+    /* 展示态：单行省略不撑爆卡片 */
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .checklist-item .text-input:hover {
     background: rgba(236,72,153,0.06);
@@ -398,6 +399,9 @@
     background: rgba(236,72,153,0.1);
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(236,72,153,0.15);
+    /* 编辑态：取消省略，允许展开 */
+    white-space: normal; overflow: visible; text-overflow: clip;
+    min-width: 60px;
   }
   .checklist-item input[type="checkbox"]:checked ~ .text-input {
     color: #a1a1aa; text-decoration: line-through;
@@ -1185,7 +1189,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.4.0</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.4.1</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
