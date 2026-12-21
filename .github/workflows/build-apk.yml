@@ -32,29 +32,32 @@ jobs:
         run: npx cap sync android
       - name: Force fixed signingConfig in build.gradle
         run: |
-          # 1) 复制固定 keystore 到 Gradle 默认位置
+          # ===== 关键修复 =====
+          # 1) 复制 keystore 到 android/.android/（和 rootProject.file() 路径对齐）
+          mkdir -p android/.android
+          cp .android/debug.keystore android/.android/debug.keystore
+
+          # 2) 同时也复制到 ~/.android/ （Gradle 旧默认位置）
           mkdir -p ~/.android
           cp .android/debug.keystore ~/.android/debug.keystore
 
-          # 2) 修改 app/build.gradle：显式 signingConfigs 覆盖 Capacitor 默认
+          # 3) 修改 app/build.gradle：显式 signingConfigs
           GRADLE_FILE="android/app/build.gradle"
+          # 用绝对路径，确保 Gradle 一定能找到
+          KEYSTORE_ABS="$(pwd)/android/.android/debug.keystore"
+          echo "keystore 绝对路径: $KEYSTORE_ABS"
+          ls -la "$KEYSTORE_ABS"
+
           if grep -q "signingConfigs.*debug" "$GRADLE_FILE" 2>/dev/null; then
             echo "签名配置已存在"
           else
-            # 在 android { 之后插入 signingConfigs 块
             TMP=$(mktemp)
-            awk '
-              /^android[[:space:]]*\{/ || /android[[:space:]]*\{/ {
+            awk -v KS="$KEYSTORE_ABS" '
+              /android[[:space:]]*\{/ {
                 print
                 print "    signingConfigs {"
                 print "        debug {"
-                print "            storeFile rootProject.file(\".android/debug.keystore\")"
-                print "            storePassword \"android\""
-                print "            keyAlias \"androiddebugkey\""
-                print "            keyPassword \"android\""
-                print "        }"
-                print "        release {"
-                print "            storeFile rootProject.file(\".android/debug.keystore\")"
+                print "            storeFile file(\"" KS "\")"
                 print "            storePassword \"android\""
                 print "            keyAlias \"androiddebugkey\""
                 print "            keyPassword \"android\""
@@ -65,15 +68,16 @@ jobs:
               { print }
             ' "$GRADLE_FILE" > "$TMP" && mv "$TMP" "$GRADLE_FILE"
 
-            # 再在 buildTypes 里引用它
-            sed -i 's/buildTypes {/buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }\n        release {\n            signingConfig signingConfigs.release\n        }/' "$GRADLE_FILE"
-
-            echo "=== 修改后的关键段落 ==="
-            grep -n -A 20 "signingConfigs\|buildTypes" "$GRADLE_FILE" | head -40
+            # 在 buildTypes 里引用
+            sed -i 's/buildTypes {/buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }\n        release {\n            signingConfig signingConfigs.debug\n        }/' "$GRADLE_FILE"
           fi
 
+          echo "=== 修改后的关键段落 ==="
+          grep -n -A 25 "android {" "$GRADLE_FILE" | head -40
+
+          echo ""
           echo "=== 固定 keystore 指纹 ==="
-          keytool -list -keystore .android/debug.keystore -storepass android 2>&1 | tail -3
+          keytool -list -keystore .android/debug.keystore -storepass android -v 2>&1 | grep "SHA-256"
       - name: Build Debug APK
         working-directory: android
         run: |
@@ -82,17 +86,16 @@ jobs:
       - name: Verify APK signature matches fixed keystore
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
-          echo "=== CI 产物 APK ==="
+          echo "=== CI 产物 APK 签名 ==="
           keytool -printcert -jarfile "$APK" 2>&1 | grep -E "SHA256|Owner|Valid"
           echo ""
-          echo "=== 固定 keystore ==="
+          echo "=== 固定 keystore 签名 ==="
           keytool -list -keystore .android/debug.keystore -storepass android -v 2>&1 | grep "SHA-256"
           echo ""
-          echo "=== 对比：应该一致 ==="
-          CI_SHA=$(keytool -printcert -jarfile "$APK" 2>&1 | grep SHA256 | awk '{print $NF}')
-          FIX_SHA=$(keytool -list -keystore .android/debug.keystore -storepass android -v 2>&1 | grep "SHA-256" | awk '{print $NF}')
-          echo "CI APK  SHA256: $CI_SHA"
-          echo "固定 key SHA256: $FIX_SHA"
+          CI_SHA=$(keytool -printcert -jarfile "$APK" 2>&1 | grep -i sha256 | awk -F': ' '{print $NF}' | tr -d ' ')
+          FIX_SHA=$(keytool -list -keystore .android/debug.keystore -storepass android -v 2>&1 | grep -i "sha-256" | awk -F': ' '{print $NF}' | tr -d ' ')
+          echo "CI APK  SHA256:   $CI_SHA"
+          echo "固定 key SHA256:  $FIX_SHA"
           if [ "$CI_SHA" = "$FIX_SHA" ]; then
             echo "✅ 签名一致！APK 可覆盖安装"
           else
