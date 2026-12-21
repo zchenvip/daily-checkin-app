@@ -359,11 +359,11 @@
     font-size: 0.82em; line-height: 1.4;
     background: #f0fdf4; border: 1px solid rgba(31,157,85,0.18);
     color: #166534;
-    white-space: nowrap;
     transition: all 0.15s;
     cursor: default;
-    flex: 0 0 auto;
-    max-width: calc(100% - 2px);
+    flex: 0 1 auto;
+    max-width: 100%;
+    overflow: hidden;
   }
   #dontList .checklist-item {
     background: #fef2f2; border-color: rgba(224,69,69,0.18); color: #991b1b;
@@ -376,7 +376,7 @@
   .checklist-item .text-input {
     font-size: 0.82em; padding: 2px 6px; border-radius: 4px;
     border: 1px solid transparent; background: transparent;
-    flex: 1 1 auto; min-width: 20px;
+    flex: 1 1 0; min-width: 0; max-width: 100%;
     transition: all 0.15s; color: inherit; font: inherit;
     outline: none;
   }
@@ -1174,7 +1174,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.4</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.5</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
