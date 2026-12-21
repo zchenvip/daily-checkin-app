@@ -30,6 +30,13 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
       - name: Sync web assets
         run: npx cap sync android
+      - name: Install fixed debug keystore
+        run: |
+          mkdir -p ~/.android
+          cp .android/debug.keystore ~/.android/debug.keystore
+          echo "android.useAndroidX=true" >> ~/.android/gradle.properties
+          echo "android.enableJetifier=true" >> ~/.android/gradle.properties
+          keytool -list -keystore ~/.android/debug.keystore -storepass android 2>&1 | tail -3
       - name: Build Debug APK
         working-directory: android
         run: ./gradlew assembleDebug
