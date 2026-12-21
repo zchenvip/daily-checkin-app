@@ -373,19 +373,22 @@
     width: 13px; height: 13px; margin: 0; flex-shrink: 0; cursor: pointer; accent-color: var(--success);
   }
   #dontList .checklist-item input[type="checkbox"] { accent-color: var(--danger); }
-  .checklist-item .text {
-    font-size: 0.82em; padding: 0 2px; border-radius: 3px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    max-width: 120px; min-width: 20px;
-    transition: background 0.15s;
-    flex: 1 1 auto;
+  .checklist-item .text-input {
+    font-size: 0.82em; padding: 2px 6px; border-radius: 4px;
+    border: 1px solid transparent; background: transparent;
+    flex: 1 1 auto; min-width: 20px;
+    transition: all 0.15s; color: inherit; font: inherit;
+    outline: none;
   }
-  .checklist-item .text[contenteditable="true"]:hover,
-  .checklist-item .text[contenteditable="true"]:focus {
-    background: rgba(236,72,153,0.08); outline: none; max-width: none;
-    white-space: normal; min-width: 100%;
+  .checklist-item .text-input:hover {
+    background: rgba(236,72,153,0.06);
   }
-  .checklist-item input[type="checkbox"]:checked ~ .text {
+  .checklist-item .text-input:focus {
+    background: rgba(236,72,153,0.1);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(236,72,153,0.15);
+  }
+  .checklist-item input[type="checkbox"]:checked ~ .text-input {
     color: #a1a1aa; text-decoration: line-through;
   }
   .ck-del {
@@ -1171,7 +1174,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.2</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.4</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1519,7 +1522,10 @@ function toggleCard(btn) {
 function renderAll() {
   ensureStateShape(); // 兜底：结构不完整时现场修复
   renderTopBar();
-  if (currentView === 'kanban') renderKanban();
+  if (currentView === 'kanban') {
+    renderChecklist(); // CHECKLIST 只在 renderAll 顶层重建一次，renderKanban 不再重建
+    renderKanban();
+  }
   else if (currentView === 'calendar') {} // 日历只有独立 Tab，不嵌看板
   else if (currentView === 'schedule') renderScheduleEditor();
   else if (currentView === 'books') renderBooks();
@@ -1566,47 +1572,43 @@ function renderKanban() {
   document.getElementById('tomorrowDate').textContent = dayCN(tmrw);
   document.getElementById('todayWeather').textContent = todayData.weather ? `· ${todayData.weather}` : '';
 
-  // 今日日程 → 用 dailyModulePicks 里选的模块，没选则 fallback 到默认推荐
+  // 今日日程
   let todayModId = state.dailyModulePicks[tds] || defaultModuleIdFor(tds, todayData.weather);
   const todayMod = state.scheduleModules.find(m => m.id === todayModId);
   renderBlocks('todayScheduleBlocks', todayMod ? todayMod.blocks : []);
 
-  // 明日日程 → 同样逻辑，但上面有模块选择下拉框
+  // 明日日程
   let tmModId = state.dailyModulePicks[tmrw] || defaultModuleIdFor(tmrw, tmData.weather);
   const tmMod = state.scheduleModules.find(m => m.id === tmModId);
   renderBlocks('tomorrowScheduleBlocks', tmMod ? tmMod.blocks : []);
 
-  // 渲染明天模块选择下拉框
   renderTomorrowModulePicker(tmrw, tmModId);
-  // 渲染今天模块选择（回顾用）
   renderTodayModulePicker(tds, todayModId);
 
-  // 打卡 & 得分
+  // 打卡得分 + 进度条（只有变化才更新 DOM，避免重排）
   const score = computeScore(todayData);
   document.getElementById('todayScore').textContent = score;
-
-  // 打卡进度条
-  const doTotal = state.checkLists.do.length;
-  const donTotal = state.checkLists.dont.length;
   const doDone = (todayData.doChecked||[]).length;
   const donDone = (todayData.dontChecked||[]).length;
+  const doTotal = state.checkLists.do.length;
+  const donTotal = state.checkLists.dont.length;
   const progress = document.getElementById('todayCheckProgress');
-  progress.innerHTML = `
-    <div class="muted">
-      ✅ DO ${doDone}/${doTotal} &nbsp;|&nbsp; 🔴 DON'T ${donDone}/${donTotal}
-    </div>
-    <div style="background:#e9ecef; height:6px; border-radius:3px; margin-top:6px; overflow:hidden;">
-      <div style="background:${score>=75?'var(--success)':'var(--warning)'}; width:${Math.min(100,score)}%; height:100%; transition:width 0.3s;"></div>
-    </div>
-  `;
-
-  // 完整打卡列表
-  renderChecklist();
+  const progressText = `✅ DO ${doDone}/${doTotal} &nbsp;|&nbsp; 🔴 DON'T ${donDone}/${donTotal}`;
+  if (progress.dataset.lastText !== progressText) {
+    progress.dataset.lastText = progressText;
+    const barColor = score>=75?'var(--success)':'var(--warning)';
+    progress.innerHTML = `
+      <div class="muted">${progressText}</div>
+      <div style="background:#e9ecef; height:6px; border-radius:3px; margin-top:6px; overflow:hidden;">
+        <div style="background:${barColor}; width:${Math.min(100,score)}%; height:100%; transition:width 0.3s;"></div>
+      </div>
+    `;
+  }
 
   // 日记（只有切换日期才回填，防止光标跳到末尾）
-  document.getElementById('diaryDate').value = tds;
-  document.getElementById('diaryWeather').value = todayData.weather || '晴';
   if (!window._diaryBoundDate || window._diaryBoundDate !== displayedDate) {
+    document.getElementById('diaryDate').value = tds;
+    document.getElementById('diaryWeather').value = todayData.weather || '晴';
     document.getElementById('diarySparkle').value = todayData.sparkle || '';
     document.getElementById('diaryProblem').value = todayData.problem || '';
     document.getElementById('diaryContent').value = todayData.content || '';
@@ -1615,7 +1617,6 @@ function renderKanban() {
   }
   renderPhotoArea(todayData);
 
-  // 历史
   renderHistory();
 }
 
@@ -2108,10 +2109,10 @@ function buildCheckRow(item, checkedArr, group) {
   const checked = checkedArr.includes(item.id);
   div.innerHTML = `
     <input type="checkbox" data-id="${item.id}" data-group="${group}" ${checked?'checked':''}>
-    <span class="text" contenteditable="true" data-id="${item.id}" data-group="${group}">${escapeHtml(item.text)}</span>
+    <input type="text" class="text-input" data-id="${item.id}" data-group="${group}" value="${escapeHtml(item.text)}">
     <button class="ck-del" type="button" title="删除" aria-label="删除">×</button>
   `;
-  div.querySelector('input').addEventListener('change', (e) => {
+  div.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
     const day = getDayDiary(displayedDate);
     const key = group === 'do' ? 'doChecked' : 'dontChecked';
     if (!day[key]) day[key] = [];
@@ -2119,10 +2120,10 @@ function buildCheckRow(item, checkedArr, group) {
     else day[key] = day[key].filter(x => x !== item.id);
     autoSave();
   });
-  div.querySelector('[contenteditable="true"]').addEventListener('blur', (e) => {
+  div.querySelector('.text-input').addEventListener('input', (e) => {
     const list = group === 'do' ? state.checkLists.do : state.checkLists.dont;
     const it = list.find(x => x.id === item.id);
-    if (it) it.text = e.target.textContent.trim();
+    if (it) it.text = e.target.value;
     autoSave();
   });
   div.querySelector('.ck-del').addEventListener('click', () => {
@@ -2130,7 +2131,6 @@ function buildCheckRow(item, checkedArr, group) {
     const list = group === 'do' ? state.checkLists.do : state.checkLists.dont;
     const idx = list.findIndex(x => x.id === item.id);
     if (idx >= 0) list.splice(idx, 1);
-    // 同时从所有日期的 doChecked/dontChecked 里清理这个 id
     Object.values(state.diary).forEach(d => {
       const k = group === 'do' ? 'doChecked' : 'dontChecked';
       if (d[k]) d[k] = d[k].filter(x => x !== item.id);
