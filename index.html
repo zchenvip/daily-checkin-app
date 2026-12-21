@@ -1185,7 +1185,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.6</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(107,31,64,0.35); z-index:5; pointer-events:none; user-select:none;">v6.3.7</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -2402,76 +2402,100 @@ function generateWord(startStr, endStr) {
   });
 }
 
-/* ============================================================
-   JSON 导入导出
-   ============================================================ */
 function downloadJSON() {
   saveDiaryTo();
   const json = JSON.stringify(state, null, 2);
   const filename = `daily-checkin-backup-${todayStr()}.json`;
-  const isCapacitor = typeof window.Capacitor !== 'undefined';
 
-  // 记录导出时间
   try {
     const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
     meta.lastExport = new Date().toISOString();
     localStorage.setItem(META_KEY, JSON.stringify(meta));
   } catch(e){}
 
-  if (isCapacitor) {
-    // APK 环境：优先用原生 Filesystem 写到 Downloads
-    try {
-      const Filesystem = window.Capacitor.Plugins.Filesystem;
-      if (Filesystem && Filesystem.writeFile) {
-        Filesystem.writeFile({
-          path: filename,
-          data: btoa(unescape(encodeURIComponent(json))),
-          directory: 'DOCUMENTS'
-        }).then(() => {
-          toast('✅ 已保存到手机 Documents/每日打卡 文件夹');
-        }).catch(err => {
-          console.warn('Filesystem 失败，用 Share:', err);
-          tryShare(filename, json);
-        });
-        return;
-      }
-    } catch(e) { console.warn('Filesystem 不可用', e); }
-    tryShare(filename, json);
+  // === 所有平台统一用"弹窗+复制+下载"三件套，最可靠 ===
+  showJsonExportModal(json, filename);
+}
+
+function showJsonExportModal(json, filename) {
+  // 构造弹窗
+  let modal = document.getElementById('_jsonExportModal');
+  if (modal) modal.remove();
+  modal = document.createElement('div');
+  modal.id = '_jsonExportModal';
+  modal.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;padding:16px;';
+  modal.innerHTML = `
+    <div style="background:white;border-radius:16px;max-width:480px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
+      <div style="padding:16px 20px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center;">
+        <div style="font-weight:700;color:#6b1f40;">📦 数据备份 JSON</div>
+        <button onclick="document.getElementById('_jsonExportModal').remove()" style="border:none;background:none;font-size:24px;cursor:pointer;color:#999;">×</button>
+      </div>
+      <div style="padding:12px 20px;color:#6b7280;font-size:0.85em;line-height:1.5;">
+        数据已生成！请选择一种方式保存：
+      </div>
+      <textarea id="_jsonExportText" readonly style="flex:1;margin:0 20px 12px;min-height:200px;max-height:40vh;padding:10px;border:1px solid #e5e7eb;border-radius:8px;font-size:0.72em;font-family:monospace;background:#fafafa;white-space:pre;overflow:auto;">${escapeHtml(json)}</textarea>
+      <div style="padding:12px 20px;border-top:1px solid #eee;display:flex;gap:10px;flex-wrap:wrap;">
+        <button onclick="_jsonCopy()" style="flex:1;padding:12px;background:#ec4899;color:white;border:none;border-radius:10px;font-weight:600;cursor:pointer;min-width:100px;">📋 复制全部</button>
+        <button onclick="_jsonDownload()" style="flex:1;padding:12px;background:#6b1f40;color:white;border:none;border-radius:10px;font-weight:600;cursor:pointer;min-width:100px;">💾 下载文件</button>
+        <button onclick="_jsonOpenShare()" style="flex:1;padding:12px;background:#6366f1;color:white;border:none;border-radius:10px;font-weight:600;cursor:pointer;min-width:100px;">📤 分享</button>
+      </div>
+      <div style="padding:0 20px 16px;font-size:0.75em;color:#9ca3af;">
+        💡 提示：手机上推荐点"📋 复制全部"→ 粘贴到"文件管理"新建 .json 文件
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  // 自动全选 textarea 内容（方便长按复制）
+  const ta = document.getElementById('_jsonExportText');
+  setTimeout(() => { ta.focus(); ta.select(); }, 100);
+}
+function _jsonCopy() {
+  const ta = document.getElementById('_jsonExportText');
+  ta.select();
+  const onDone = (ok) => { toast(ok ? '✅ 已复制！粘贴到文件管理器' : '长按文本区域手动复制'); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(ta.value).then(() => onDone(true)).catch(() => {
+      document.execCommand('copy') ? onDone(true) : onDone(false);
+    });
   } else {
-    // 浏览器环境：原来的 blob 下载
-    const blob = new Blob([json], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename;
-    a.click(); URL.revokeObjectURL(url);
-    toast('已下载 JSON');
+    document.execCommand('copy') ? onDone(true) : onDone(false);
   }
 }
-function tryShare(filename, json) {
+function _jsonDownload() {
+  const ta = document.getElementById('_jsonExportText');
+  const blob = new Blob([ta.value], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `daily-checkin-backup-${todayStr()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+  toast('💾 已触发下载');
+}
+function _jsonOpenShare() {
+  const ta = document.getElementById('_jsonExportText');
   try {
-    const Share = window.Capacitor.Plugins.Share;
+    const Share = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
     if (Share && Share.share) {
+      // Capacitor Share 正确用法：只能传 text/title，文件需要先存好再传 path
       Share.share({
-        title: '每日打卡备份 ' + filename,
-        text: '每日打卡数据备份',
-        files: [new File([json], filename, {type: 'application/json'})]
-      }).then(() => {
-        toast('✅ 已分享，选择"存储到文件"或发送到网盘');
-      }).catch(() => fallbackToast());
+        title: '每日打卡备份 ' + `daily-checkin-backup-${todayStr()}.json`,
+        text: ta.value
+      }).then(() => toast('已打开系统分享')).catch(() => toast('分享取消'));
       return;
     }
-  } catch(e){}
-  fallbackToast();
-}
-function fallbackToast() {
-  // 最后兜底：复制到剪贴板
-  try {
-    saveDiaryTo();
-    const str = JSON.stringify(state);
-    navigator.clipboard.writeText(str).then(() => {
-      toast('JSON 已复制！粘贴到文件管理器新建 .json 文件即可');
-    }).catch(() => toast('长按文字区域复制内容'));
-  } catch(e) { toast('请手动复制内容到文件'); }
+  } catch(e) {}
+  // Web Share API 兜底
+  if (navigator.share) {
+    navigator.share({
+      title: '每日打卡备份',
+      text: '每日打卡数据 JSON',
+      url: location.href
+    }).catch(() => {});
+    return;
+  }
+  toast('当前环境不支持分享，请用"复制全部"按钮');
 }
 async function copyToClipboard() {
   saveDiaryTo();
