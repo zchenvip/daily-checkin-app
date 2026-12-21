@@ -338,114 +338,98 @@
     background: white; box-shadow: 0 0 0 3px rgba(236,72,153,0.18);
   }
 
-  /* ============ 打卡清单（全新紧凑版） ============ */
+  /* ============ 打卡清单 v7：完整显示 + 点击编辑 ============ */
   .card-body { min-width: 0; max-width: 100%; overflow: visible; }
   .checklist-grid {
     display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
     min-height: 0; min-width: 0; max-width: 100%;
   }
-  /* grid 子元素强制 min-width:0 防止被内容撑爆 */
-  .checklist-grid > * {
-    min-width: 0 !important;
-    max-width: 100%;
-  }
+  .checklist-grid > * { min-width: 0 !important; max-width: 100%; }
   .checklist-grid > * > h4 {
     margin-bottom: 8px; padding: 6px 10px;
     font-size: 0.85em; font-weight: 700; letter-spacing: 0.02em;
     border-radius: 8px;
   }
-  .checklist-grid > *:first-child > h4 {
-    color: var(--success);
-    background: rgba(31,157,85,0.08);
-  }
-  .checklist-grid > *:last-child > h4 {
-    color: var(--danger);
-    background: rgba(224,69,69,0.08);
-  }
-  /* 手机单列 */
+  .checklist-grid > *:first-child > h4 { color: var(--success); background: rgba(31,157,85,0.08); }
+  .checklist-grid > *:last-child > h4 { color: var(--danger); background: rgba(224,69,69,0.08); }
   @media (max-width: 780px) {
     .checklist-grid { grid-template-columns: 1fr; gap: 12px; }
   }
 
-  /* 列表容器：整行 flex，不 wrap */
   #doList, #dontList {
-    display: flex; flex-direction: column; gap: 5px;
-    min-width: 0; min-height: 0;
-    max-width: 100%;
+    display: flex; flex-direction: column; gap: 6px;
+    min-width: 0; min-height: 0; max-width: 100%;
   }
 
-  /* 每个条目：整行 flex，左边 checkbox，中间文字，右边删除 */
   .checklist-item {
-    display: flex; align-items: center; gap: 8px;
-    padding: 7px 12px; border-radius: 10px;
-    font-size: 0.88em; line-height: 1.4;
-    background: #f0fdf4; border: 1px solid rgba(31,157,85,0.15);
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 9px 12px; border-radius: 10px;
+    font-size: 0.9em; line-height: 1.5;
+    background: #f0fdf4; border: 1px solid rgba(31,157,85,0.18);
     color: #166534;
     transition: all 0.15s;
-    cursor: default;
     min-width: 0; max-width: 100%;
     box-sizing: border-box;
   }
   #dontList .checklist-item {
-    background: #fef2f2; border-color: rgba(224,69,69,0.15); color: #991b1b;
+    background: #fef2f2; border-color: rgba(224,69,69,0.18); color: #991b1b;
   }
-  .checklist-item:hover {
-    transform: translateX(2px);
-    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-  }
+  .checklist-item:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   .checklist-item input[type="checkbox"] {
-    width: 16px; height: 16px; margin: 0; flex-shrink: 0; cursor: pointer;
+    width: 18px; height: 18px; margin: 2px 0 0 0; flex-shrink: 0; cursor: pointer;
     accent-color: var(--success);
   }
   #dontList .checklist-item input[type="checkbox"] { accent-color: var(--danger); }
 
-  /* 文字区域：核心！展示态省略，编辑态展开 */
-  .checklist-item .text-input {
-    flex: 1 1 auto;
-    min-width: 0;
-    border: 1px solid transparent; background: transparent;
-    font-size: 0.88em; padding: 3px 4px; border-radius: 5px;
-    transition: all 0.15s; color: inherit; font: inherit;
-    outline: none;
-    box-sizing: border-box;
-    /* 展示态：单行省略 */
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* 展示态：span，完整显示，自动换行 */
+  .checklist-item .text-display {
+    flex: 1 1 auto; min-width: 0;
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.5;
+    cursor: text;
+    padding: 1px 2px;
+    border-radius: 4px;
+    transition: background 0.12s;
   }
-  .checklist-item .text-input:hover {
-    background: rgba(236,72,153,0.06);
-  }
-  .checklist-item .text-input:focus {
-    background: rgba(236,72,153,0.1);
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px rgba(236,72,153,0.15);
-    /* 编辑态：取消省略，允许完整显示 */
-    white-space: normal; overflow: visible; text-overflow: clip;
-    min-width: 80px;
-    word-break: break-all;
-  }
-  .checklist-item input[type="checkbox"]:checked ~ .text-input {
-    color: #a1a1aa; text-decoration: line-through;
+  .checklist-item .text-display:hover {
+    background: rgba(236,72,153,0.08);
   }
 
-  /* 删除按钮 */
+  /* 编辑态：contenteditable div */
+  .checklist-item .text-edit {
+    flex: 1 1 auto; min-width: 0;
+    border: 1.5px solid var(--accent);
+    background: white;
+    border-radius: 6px;
+    padding: 4px 8px;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(236,72,153,0.18);
+    font: inherit; color: inherit; line-height: 1.5;
+    word-break: break-word; white-space: normal;
+  }
+
+  /* 选中划线 */
+  .checklist-item input[type="checkbox"]:checked ~ .text-display,
+  .checklist-item input[type="checkbox"]:checked ~ .text-edit {
+    color: #9ca3af; text-decoration: line-through; text-decoration-thickness: 1.5px;
+  }
+
+  /* 删除按钮：始终可见，更大更容易点（手机） */
   .ck-del {
-    flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
-    border: none; background: transparent; color: rgba(0,0,0,0.2);
-    cursor: pointer; font-size: 13px; line-height: 1; padding: 0;
+    flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%;
+    border: none; background: transparent; color: rgba(0,0,0,0.22);
+    cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
     transition: all 0.15s; opacity: 0;
   }
-  .checklist-item:hover .ck-del { opacity: 1; }
-  .ck-del:hover { background: #fee2e2; color: #dc2626; }
-  .ck-del {
-    flex-shrink: 0; width: 16px; height: 16px; border-radius: 50%;
-    border: none; background: transparent; color: rgba(0,0,0,0.25);
-    cursor: pointer; font-size: 12px; line-height: 1; padding: 0;
-    display: inline-flex; align-items: center; justify-content: center;
-    transition: all 0.15s; opacity: 0;
+  .checklist-item:hover .ck-del,
+  .checklist-item .ck-del.show { opacity: 0.7; }
+  .ck-del:hover { background: #fee2e2; color: #dc2626; opacity: 1 !important; }
+  /* 手机端始终显示删除按钮（不用 hover） */
+  @media (max-width: 780px) {
+    .ck-del { opacity: 0.55; }
   }
-  .checklist-item:hover .ck-del { opacity: 1; }
-  .ck-del:hover { background: #fee2e2; color: #dc2626; }
   .score-line {
     margin-top: 12px; padding: 8px 12px;
     border-top: 1px solid var(--border);
@@ -2155,9 +2139,11 @@ function buildCheckRow(item, checkedArr, group) {
   const checked = checkedArr.includes(item.id);
   div.innerHTML = `
     <input type="checkbox" data-id="${item.id}" data-group="${group}" ${checked?'checked':''}>
-    <input type="text" class="text-input" data-id="${item.id}" data-group="${group}" value="${escapeHtml(item.text)}">
+    <span class="text-display" data-id="${item.id}" data-group="${group}">${escapeHtml(item.text)}</span>
     <button class="ck-del" type="button" title="删除" aria-label="删除">×</button>
   `;
+  const list = () => group === 'do' ? state.checkLists.do : state.checkLists.dont;
+
   div.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
     const day = getDayDiary(displayedDate);
     const key = group === 'do' ? 'doChecked' : 'dontChecked';
@@ -2166,17 +2152,48 @@ function buildCheckRow(item, checkedArr, group) {
     else day[key] = day[key].filter(x => x !== item.id);
     autoSave();
   });
-  div.querySelector('.text-input').addEventListener('input', (e) => {
-    const list = group === 'do' ? state.checkLists.do : state.checkLists.dont;
-    const it = list.find(x => x.id === item.id);
-    if (it) it.text = e.target.value;
-    autoSave();
-  });
+
+  // 展示态 span → 点击变 contenteditable 编辑
+  const startEdit = (spanEl) => {
+    const edit = document.createElement('div');
+    edit.className = 'text-edit';
+    edit.contentEditable = 'plaintext-only';
+    edit.textContent = item.text;
+    spanEl.replaceWith(edit);
+    edit.focus();
+    // 选中全部文字方便直接覆盖
+    try {
+      const r = document.createRange(); r.selectNodeContents(edit);
+      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    } catch(e) {}
+
+    const finishEdit = (save) => {
+      if (!edit.parentNode) return;
+      const listRef = list();
+      const it = listRef.find(x => x.id === item.id);
+      const newText = save ? edit.textContent.trim() : (it ? it.text : item.text);
+      if (save && it && newText && newText !== item.text) {
+        it.text = newText;
+        autoSave();
+      }
+      renderChecklist(); // 重建 span
+    };
+
+    edit.addEventListener('blur', () => finishEdit(true), { once: true });
+    edit.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); edit.blur(); }
+      if (e.key === 'Escape') { e.preventDefault(); finishEdit(false); }
+    });
+  };
+
+  const span = div.querySelector('.text-display');
+  span.addEventListener('click', () => startEdit(span));
+
   div.querySelector('.ck-del').addEventListener('click', () => {
     if (!confirm('删除这条？')) return;
-    const list = group === 'do' ? state.checkLists.do : state.checkLists.dont;
-    const idx = list.findIndex(x => x.id === item.id);
-    if (idx >= 0) list.splice(idx, 1);
+    const listRef = list();
+    const idx = listRef.findIndex(x => x.id === item.id);
+    if (idx >= 0) listRef.splice(idx, 1);
     Object.values(state.diary).forEach(d => {
       const k = group === 'do' ? 'doChecked' : 'dontChecked';
       if (d[k]) d[k] = d[k].filter(x => x !== item.id);
