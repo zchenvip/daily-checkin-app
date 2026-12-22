@@ -3362,8 +3362,37 @@ function openFullscreenDiary(sourceId) {
   root.style.height = window.innerHeight + 'px';
   document.body.style.overflow = 'hidden';
   document.body.style.overscrollBehavior = 'none';
+
+  // ===== 键盘弹出自适应：用 visualViewport 实时调整高度 =====
+  if (window.visualViewport) {
+    const onVvChange = () => {
+      const vh = window.visualViewport.height;
+      root.style.height = vh + 'px';
+      // 把光标区域滚到可视区
+      try { fs.scrollTop = fs.scrollHeight; } catch(e) {}
+    };
+    window.visualViewport.addEventListener('resize', onVvChange);
+    window.visualViewport.addEventListener('scroll', onVvChange);
+  }
+
+  // ===== 输入时自动滚动到光标 =====
+  const autoScrollToCursor = () => {
+    requestAnimationFrame(() => {
+      // 光标所在行的位置
+      const lineHeight = parseFloat(getComputedStyle(fs).lineHeight) || 24;
+      const caretLine = fs.value.substr(0, fs.selectionStart).split('\n').length;
+      const targetTop = (caretLine - 1) * lineHeight - fs.clientHeight * 0.4;
+      fs.scrollTop = Math.max(0, targetTop);
+    });
+  };
+  fs.removeEventListener('input', fs.__autoScrollHandler);
+  fs.__autoScrollHandler = autoScrollToCursor;
+  fs.addEventListener('input', autoScrollToCursor);
+  fs.addEventListener('click', autoScrollToCursor);
+  fs.addEventListener('keyup', autoScrollToCursor);
+
   setTimeout(() => {
-    try { fs.focus(); fs.setSelectionRange(fs.value.length, fs.value.length); } catch(e){}
+    try { fs.focus(); fs.setSelectionRange(fs.value.length, fs.value.length); fs.scrollTop = fs.scrollHeight; } catch(e){}
   }, 80);
 }
 function closeFullscreenDiary() {
