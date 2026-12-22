@@ -105,6 +105,17 @@
   .icon-btn:hover { background: rgba(255,255,255,0.32); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
   .icon-btn:active { transform: translateY(0) scale(0.95); }
 
+
+  /* ===== 全局 select/option 暗色适配 ===== */
+  select, select option {
+    background: #151a24;
+    color: #e6e8eb;
+  }
+  select:disabled, select:disabled option {
+    background: #1c2330;
+    color: #8b949e;
+  }
+
   /* ============ 看板视图 ============ */
   .kanban {
     display: grid; grid-template-columns: 1fr 1fr; gap: 18px;
@@ -919,7 +930,7 @@
         <div class="card-title">📝 今日日记</div>
         <div class="diary-row" style="gap:8px; font-size:0.88em;">
           <input type="date" id="diaryDate" style="cursor:pointer; padding:4px 8px; border-radius:8px; border:1px solid var(--border); font-size:0.95em;" value="">
-          <select id="diaryWeather" style="padding:4px 8px; border-radius:8px; border:1px solid var(--border); font-size:0.95em;">
+          <select id="diaryWeather" style="padding:4px 8px; border-radius:8px; border:1px solid var(--border); font-size:0.95em; background:#151a24; color:#e6e8eb;">
             <option value="晴">☀️ 晴</option><option value="多云">⛅ 多云</option>
             <option value="阴">☁️ 阴</option><option value="小雨">🌧️ 小雨</option>
             <option value="大雨">🌧️ 大雨</option><option value="雪">❄️ 雪</option>
@@ -1047,7 +1058,7 @@
       <div style="margin-bottom:14px;">
         <label class="field-label">选择要编辑的模块</label>
         <select id="moduleSelect" onchange="currentEditModuleIdx = +this.value; renderAll();"
-                style="width:100%; padding:10px 14px; border:1px solid var(--border); border-radius:10px; font-size:0.95em; background:#1a1f2a;">
+                style="width:100%; padding:10px 14px; border:1px solid var(--border); border-radius:10px; font-size:0.95em; background:#151a24; color:#e6e8eb;">
           <!-- 动态填充 -->
         </select>
       </div>
@@ -1822,7 +1833,7 @@ function renderTomorrowModulePicker(dateStr, selectedId) {
       <span>📋 选明天用哪个模块</span>
       <span class="muted" style="font-size:0.8em;">改模块 = 覆盖以后所有引用</span>
     </label>
-    <select id="tomorrowModSelect" style="width:100%; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-size:0.95em; background:#1a1f2a;">
+    <select id="tomorrowModSelect" style="width:100%; padding:8px 12px; border:1px solid var(--border); border-radius:10px; font-size:0.95em; background:#151a24; color:#e6e8eb;">
       ${opts}
     </select>
   `;
