@@ -2079,7 +2079,7 @@ function getDayDiary(dateStr) {
 /* ============================================================
    当日照片：压缩上传 + 预览 + 删除
    ============================================================ */
-function renderPhotoArea(day) {
+async function renderPhotoArea(day) {
   const area = document.getElementById('photoArea');
   if (!day || !day.photo) {
     area.innerHTML = `
@@ -2089,16 +2089,18 @@ function renderPhotoArea(day) {
       </div>`;
     return;
   }
-  const sizeKB = Math.round(day.photo.length * 0.75 / 1024); // base64 → 大致 KB
+  const sizeText = PhotoStore.displaySize(day.photo);
   const dateStr = day.photoDate || '';
+  // 异步解析照片（cap: → 读文件，base64 → 直接用）
+  const src = await PhotoStore.resolve(day.photo);
   area.innerHTML = `
     <div class="photo-preview">
-      <img src="${day.photo}" alt="当日照片" data-lightbox="1">
+      <img src="${src}" alt="当日照片" data-lightbox="1">
       <div class="photo-actions">
         <button data-photo-trigger="upload">🔄 换一张</button>
         <button data-photo-trigger="remove">🗑️ 删除</button>
       </div>
-      <div class="photo-info">${sizeKB} KB · ${dateStr} · 点图片看大图</div>
+      <div class="photo-info">${sizeText} · ${dateStr} · 点图片看大图</div>
     </div>`;
 }
 
@@ -2107,21 +2109,122 @@ function handlePhoto(input) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function(e) {
-    compressImage(e.target.result, 2200, 0.82, function(dataUrl) {
+    compressImage(e.target.result, 2200, 0.82, async function(dataUrl) {
       const day = getDayDiary(displayedDate);
-      day.photo = dataUrl;
+      if (day.photo && day.photo.startsWith('cap:')) {
+        await PhotoStore.remove(day.photo);
+      }
+      day.photo = await PhotoStore.saveBase64(dataUrl);
       day.photoDate = new Date().toISOString();
       renderPhotoArea(day);
       autoSave();
-      const sizeKB = Math.round(dataUrl.length * 0.75 / 1024);
-      toast('📷 照片已上传（约 '+sizeKB+' KB）');
+      const sizeText = PhotoStore.displaySize(day.photo);
+      toast('📷 照片已上传（'+sizeText+'）');
     });
   };
   reader.readAsDataURL(file);
-  input.value = ''; // 允许同一张再传
+  input.value = '';
 }
 
 // canvas 压缩：maxWidth/Height + quality，输出 base64
+
+/* ============================================================
+   PhotoStore：APK 走 Capacitor Filesystem，网页版走 base64
+   - day.photo 字段可能是：
+       'data:image/...;base64,xxx'   ← 旧 base64 格式
+       'cap:photo_xxx.jpg'           ← 新 Capacitor 文件路径
+   ============================================================ */
+const PhotoStore = {
+  isNative() {
+    try {
+      return !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem);
+    } catch(e) { return false; }
+  },
+
+  // 把 base64 dataURL 存到文件系统，返回 'cap:filename' 标记
+  async saveBase64(dataUrl) {
+    if (!this.isNative()) return dataUrl; // 非 native 直接返回原 base64
+    try {
+      const { Filesystem, Directory } = window.Capacitor.Plugins;
+      // 解析 dataURL
+      const m = dataUrl.match(/^data:image\/(\w+);base64,(.+)$/);
+      if (!m) return dataUrl;
+      const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+      const base64 = m[2];
+      // 用时间戳+随机数做文件名
+      const fname = 'photo_' + Date.now() + '_' + Math.random().toString(36).slice(2,8) + '.' + ext;
+      await Filesystem.writeFile({
+        path: 'photos/' + fname,
+        data: base64,
+        directory: Directory.Data,
+        recursive: true,
+      });
+      return 'cap:' + fname;
+    } catch(e) {
+      console.warn('PhotoStore.saveBase64 fail, fallback to base64:', e);
+      return dataUrl; // 失败就退回 base64
+    }
+  },
+
+  // 读取：输入 'cap:xxx.jpg' 或 base64，输出可用于 <img src> 的字符串
+  async resolve(photoRef) {
+    if (!photoRef) return '';
+    if (!photoRef.startsWith('cap:')) return photoRef; // base64 原样返回
+    if (!this.isNative()) return ''; // 非 native 遇到 cap: 路径无法读
+    try {
+      const { Filesystem, Directory } = window.Capacitor.Plugins;
+      const fname = photoRef.slice(4);
+      const ret = await Filesystem.readFile({
+        path: 'photos/' + fname,
+        directory: Directory.Data,
+      });
+      // ret.data 是 base64 字符串（无 prefix）
+      return 'data:image/jpeg;base64,' + ret.data;
+    } catch(e) {
+      console.warn('PhotoStore.resolve fail:', e);
+      return '';
+    }
+  },
+
+  // 删除文件
+  async remove(photoRef) {
+    if (!photoRef || !photoRef.startsWith('cap:')) return;
+    if (!this.isNative()) return;
+    try {
+      const { Filesystem, Directory } = window.Capacitor.Plugins;
+      const fname = photoRef.slice(4);
+      await Filesystem.deleteFile({ path: 'photos/' + fname, directory: Directory.Data });
+    } catch(e) { console.warn('remove fail:', e); }
+  },
+
+  // 估算显示用大小（cap: 路径就显示"已存到本地文件"，不再算 base64 长度）
+  displaySize(photoRef) {
+    if (!photoRef) return '';
+    if (photoRef.startsWith('cap:')) return '本地文件';
+    const kb = Math.round(photoRef.length * 0.75 / 1024);
+    return kb + ' KB';
+  },
+
+  // 启动时迁移：扫描所有 day.photo，如果是 base64 就转存到文件系统
+  async migrateAll(state) {
+    if (!this.isNative()) return;
+    let migrated = 0;
+    for (const dateStr in state.diary) {
+      const day = state.diary[dateStr];
+      if (!day.photo) continue;
+      if (!day.photo.startsWith('data:image/')) continue; // 已经是 cap: 或空
+      try {
+        day.photo = await this.saveBase64(day.photo);
+        migrated++;
+      } catch(e) { /* 保留原 base64 */ }
+    }
+    if (migrated > 0) {
+      console.log('✅ PhotoStore 迁移完成：' + migrated + ' 张照片已转存到本地文件');
+      autoSave();
+    }
+  },
+};
+
 function compressImage(src, maxSize, quality, cb) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -2162,9 +2265,13 @@ function compressImage(src, maxSize, quality, cb) {
   img.src = src;
 }
 
-function removePhoto() {
+async function removePhoto() {
   if (!confirm('删除这张照片？')) return;
   const day = getDayDiary(displayedDate);
+  // 如果是 cap: 路径，先删文件
+  if (day.photo && day.photo.startsWith('cap:')) {
+    await PhotoStore.remove(day.photo);
+  }
   day.photo = '';
   day.photoDate = '';
   renderPhotoArea(day);
@@ -2447,14 +2554,19 @@ function generateWord(startStr, endStr) {
     // 当日照片
     if (day.photo) {
       paragraphs.push(new Paragraph({ spacing:{before:120}, children:[new TextRun({text:'   📷 当日照片', bold:true})] }));
-      try {
-        const base64 = day.photo.replace(/^data:image\/\w+;base64,/, '');
-        paragraphs.push(new Paragraph({
-          alignment: 'center',
-          children: [new docx.ImageRun({ data: docx.b64toBuffer? docx.b64toBuffer(base64) : _b64ToBuf(base64), transformation: { width: 420, height: 280 } })]
-        }));
-      } catch(e) {
-        paragraphs.push(new Paragraph({ indent:{left:240}, children:[new TextRun({text:'（照片嵌入失败：'+e.message+'）'})] }));
+      if (day.photo.startsWith('cap:')) {
+        // APK 模式：照片存在本地文件，Word 导出无法嵌入，提示用户
+        paragraphs.push(new Paragraph({ indent:{left:240}, children:[new TextRun({text:'（照片存在手机本地，导出 Word 时未包含）', size:20, color:'888888'})] }));
+      } else {
+        try {
+          const base64 = day.photo.replace(/^data:image\/\w+;base64,/, '');
+          paragraphs.push(new Paragraph({
+            alignment: 'center',
+            children: [new docx.ImageRun({ data: docx.b64toBuffer? docx.b64toBuffer(base64) : _b64ToBuf(base64), transformation: { width: 420, height: 280 } })]
+          }));
+        } catch(e) {
+          paragraphs.push(new Paragraph({ indent:{left:240}, children:[new TextRun({text:'（照片嵌入失败：'+e.message+'）'})] }));
+        }
       }
       if (day.photoCaption) {
         paragraphs.push(new Paragraph({ indent:{left:240}, children:[new TextRun({italic:true, text:'📝 '+day.photoCaption})] }));
@@ -3476,7 +3588,8 @@ function toast(msg) {
    启动
    ============================================================ */
 renderAll();
-checkBackupReminder();
+if (typeof PhotoStore !== "undefined") { PhotoStore.migrateAll(state); }
+  checkBackupReminder();
 
 // 绑定上传按钮（addEventListener 比内联 onclick 在 iOS/安卓更稳）
 (function bindPhoto() {
