@@ -1507,7 +1507,7 @@ function saveNow() {
     // localStorage 可能满了（5MB 限制），提示用户导出
     console.error('save fail', e);
     if (e.name === 'QuotaExceededError') {
-      alert('⚠️ 存储空间快满了！请立即到「📤 导出/导入」下载 JSON 备份，然后点「清空」重置页面。');
+      alert('⚠️ 手机 WebView 存储快满了（5MB 上限）！\n\n数据都存在手机浏览器/WebView 的 localStorage 里，不是手机系统存储。\n\n解决办法：\n1. 点「📤 导出/导入」→ 下载 JSON 备份到网盘/微信文件传输助手\n2. 回到应用 → 点「🗑 清空本地」\n3. 重新导入 JSON 恢复数据\n\n照片是最占空间的（每张 ~300KB），文字内容其实很小。');
     }
   }
 }
@@ -1515,6 +1515,17 @@ function saveNow() {
 // 启动时检查：上次导出是什么时候？超过 7 天提醒一次
 function checkBackupReminder() {
   try {
+    // 计算当前存储用量
+    let totalSize = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      const v = localStorage.getItem(k);
+      totalSize += (k.length + (v ? v.length : 0)) * 2; // UTF-16
+    }
+    const sizeKB = (totalSize / 1024).toFixed(0);
+    const sizeMB = (totalSize / 1024 / 1024).toFixed(2);
+    console.log('📊 当前存储用量:', sizeKB, 'KB =', sizeMB, 'MB / 5MB');
+
     const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
     const lastExport = meta.lastExport ? new Date(meta.lastExport) : null;
     const now = new Date();
@@ -1522,6 +1533,10 @@ function checkBackupReminder() {
       setTimeout(() => toast('💡 首次使用：建议点 📤 导出 JSON 到网盘备份一次'), 1500);
     } else if ((now - lastExport) > 7 * 24 * 3600 * 1000) {
       setTimeout(() => toast('⚠️ 已超过 7 天没导出备份，记得下载 JSON 到网盘'), 2000);
+    }
+    // 用量超过 3.5MB 时提醒
+    if (totalSize > 3.5 * 1024 * 1024) {
+      setTimeout(() => toast('⚠️ 本地存储已用 ' + sizeMB + 'MB / 5MB，建议导出备份'), 3000);
     }
   } catch(e){}
 }
@@ -2126,8 +2141,17 @@ function compressImage(src, maxSize, quality, cb) {
     // 先压缩一次
     let out = canvas.toDataURL(type, quality);
     // 如果太大（>900KB），温和降一次质量（不再狠压，保证点开大图清晰）
-    if (out.length > 900 * 1024) {
-      out = canvas.toDataURL(type, Math.max(0.6, quality - 0.12));
+    if (out.length > 300 * 1024) {
+      out = canvas.toDataURL(type, Math.max(0.4, quality - 0.2));
+    }
+    if (out.length > 300 * 1024) {
+      // 还压不下去就降尺寸
+      const scale = Math.sqrt((300 * 1024) / out.length);
+      canvas.width = Math.round(canvas.width * scale);
+      canvas.height = Math.round(canvas.height * scale);
+      const ctx2 = canvas.getContext('2d');
+      ctx2.drawImage(img, 0, 0, canvas.width, canvas.height);
+      out = canvas.toDataURL(type, 0.5);
     }
     cb(out);
   };
