@@ -2209,18 +2209,45 @@ const PhotoStore = {
   async migrateAll(state) {
     if (!this.isNative()) return;
     let migrated = 0;
+
+    // ===== 关键：先腾空间，否则 save 会 QuotaExceededError =====
+    // 备份数据跟主数据一模一样，3 份备份占了 ~4MB，先全删掉
+    try {
+      const bks = ['daily-checkin-backup-0','daily-checkin-backup-1','daily-checkin-backup-2'];
+      bks.forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
+      // 快照也清掉（都是同一份数据的拷贝）
+      const snapList = JSON.parse(localStorage.getItem('daily-checkin-snapshots') || '[]');
+      snapList.forEach(s => { try { localStorage.removeItem(s.key); } catch(e){} });
+      localStorage.removeItem('daily-checkin-snapshots');
+      console.log('🧹 已清空备份/快照，腾出 ~4MB 空间');
+    } catch(e) {}
+
+    // 扫描所有 day.photo，base64 → 文件
     for (const dateStr in state.diary) {
       const day = state.diary[dateStr];
       if (!day.photo) continue;
-      if (!day.photo.startsWith('data:image/')) continue; // 已经是 cap: 或空
+      if (!day.photo.startsWith('data:image/')) continue;
       try {
         day.photo = await this.saveBase64(day.photo);
         migrated++;
-      } catch(e) { /* 保留原 base64 */ }
+      } catch(e) { console.warn('迁移失败:', e); }
     }
+
     if (migrated > 0) {
       console.log('✅ PhotoStore 迁移完成：' + migrated + ' 张照片已转存到本地文件');
-      autoSave();
+      // 直接写 localStorage，不走 autoSave（autoSave 会同时写 3 份备份，又占空间）
+      try {
+        const json = JSON.stringify(state);
+        localStorage.setItem(STORAGE_KEY, json);
+        const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
+        meta.lastSave = new Date().toISOString();
+        meta.size = json.length;
+        meta.migratedPhotos = migrated;
+        localStorage.setItem(META_KEY, JSON.stringify(meta));
+        setTimeout(() => toast('✅ 已迁移 ' + migrated + ' 张照片到本地文件，空间已释放'), 800);
+      } catch(e) {
+        console.error('迁移后 save 失败:', e);
+      }
     }
   },
 };
@@ -3588,8 +3615,12 @@ function toast(msg) {
    启动
    ============================================================ */
 renderAll();
-if (typeof PhotoStore !== "undefined") { PhotoStore.migrateAll(state); }
+// 先迁移照片（异步），完成后再 checkBackupReminder（避免统计用量时照片还在）
+if (typeof PhotoStore !== "undefined" && PhotoStore.isNative()) {
+  PhotoStore.migrateAll(state).then(() => checkBackupReminder());
+} else {
   checkBackupReminder();
+}
 
 // 绑定上传按钮（addEventListener 比内联 onclick 在 iOS/安卓更稳）
 (function bindPhoto() {
