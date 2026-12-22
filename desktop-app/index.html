@@ -48,8 +48,12 @@
     font-size: 16px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* ===== 锁死横向滑动 ===== */
+    max-width: 100vw;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
   }
-  .container { max-width: 1120px; margin: 0 auto; padding: 20px 16px; }
+  .container { max-width: 100vw; margin: 0 auto; padding: 20px 16px; overflow-x: hidden; }
 
   /* ============ 顶部 ============ */
   .top-bar {
@@ -115,6 +119,11 @@
     .diary-cancel-btn { padding: 9px 16px; font-size: 0.88em; }
     .diary-close-btn { padding: 9px 18px; font-size: 0.88em; }
     .diary-fullscreen .date-chip { display: none; }
+    /* ===== 手机锁死横向滑动 ===== */
+    body, .container, .view { max-width: 100vw; overflow-x: hidden; }
+    /* schedule-table 取消 min-width，手机上不允许横向滚 */
+    .schedule-table { min-width: 0; }
+    .schedule-editor { overflow-x: hidden; }
   }
 
   /* ============ 卡片通用 ============ */
