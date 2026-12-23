@@ -424,7 +424,7 @@
 
   /* 编辑态：contenteditable div */
   .checklist-item .text-edit {
-    flex: 1 1 auto; min-width: 0;
+    flex: 1 1 auto; min-width: 0; width: 100%;
     border: 1.5px solid var(--accent);
     background: #151a24;
     border-radius: 6px;
@@ -432,7 +432,8 @@
     outline: none;
     box-shadow: 0 0 0 3px rgba(229,122,159,0.28);
     font: inherit; color: inherit; line-height: 1.5;
-    word-break: break-word; white-space: normal;
+    font-family: inherit;
+    -webkit-appearance: none; appearance: none;
   }
 
   /* 选中划线 */
@@ -2136,9 +2137,15 @@ function handlePhoto(input) {
    ============================================================ */
 const PhotoStore = {
   isNative() {
+    // Capacitor 环境判断：只要 window.Capacitor 存在就算 native（文件系统插件已通过 npm 装了）
     try {
-      return !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem);
-    } catch(e) { return false; }
+      if (typeof window.Capacitor === 'undefined') return false;
+      // 是 native view 就行（不需要 Filesystem 已经挂载，load() 会动态挂）
+      return !!(window.Capacitor.isNativeView && window.Capacitor.isNativeView());
+    } catch(e) {
+      // 兜底：有 Capacitor 对象就算
+      return typeof window.Capacitor !== 'undefined';
+    }
   },
 
   // 把 base64 dataURL 存到文件系统，返回 'cap:filename' 标记
@@ -2337,30 +2344,27 @@ function buildCheckRow(item, checkedArr, group) {
     autoSave();
   });
 
-  // 展示态 span → 点击变 contenteditable 编辑
+  // 展示态 span → 点击变 <input> 编辑（用 input 而不是 contentEditable，中文 IME 才稳）
   const startEdit = (spanEl) => {
-    const edit = document.createElement('div');
+    const edit = document.createElement('input');
     edit.className = 'text-edit';
-    edit.contentEditable = 'plaintext-only';
-    edit.textContent = item.text;
+    edit.type = 'text';
+    edit.value = item.text;
     spanEl.replaceWith(edit);
     edit.focus();
     // 选中全部文字方便直接覆盖
-    try {
-      const r = document.createRange(); r.selectNodeContents(edit);
-      const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
-    } catch(e) {}
+    try { edit.select(); } catch(e) {}
 
     const finishEdit = (save) => {
       if (!edit.parentNode) return;
       const listRef = list();
       const it = listRef.find(x => x.id === item.id);
-      const newText = save ? edit.textContent.trim() : (it ? it.text : item.text);
+      const newText = save ? edit.value.trim() : (it ? it.text : item.text);
       if (save && it && newText && newText !== item.text) {
         it.text = newText;
         autoSave();
       }
-      renderChecklist(); // 重建 span
+      renderChecklist();
     };
 
     edit.addEventListener('blur', () => finishEdit(true), { once: true });
