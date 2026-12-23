@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.1.0 · 暗色</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.3 · 照片扩容</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1505,10 +1505,27 @@ function saveNow() {
     // 配置了云备份 Token 时：停止修改 8 秒后自动上传到 GitHub
     scheduleCloudUpload();
   } catch(e) {
-    // localStorage 可能满了（5MB 限制），提示用户导出
     console.error('save fail', e);
     if (e.name === 'QuotaExceededError') {
-      alert('⚠️ 手机 WebView 存储快满了（5MB 上限）！\n\n数据都存在手机浏览器/WebView 的 localStorage 里，不是手机系统存储。\n\n解决办法：\n1. 点「📤 导出/导入」→ 下载 JSON 备份到网盘/微信文件传输助手\n2. 回到应用 → 点「🗑 清空本地」\n3. 重新导入 JSON 恢复数据\n\n照片是最占空间的（每张 ~300KB），文字内容其实很小。');
+      // 尝试紧急迁移：先清备份，再让 PhotoStore 迁移
+      try {
+        console.log('⚠️ QuotaExceededError，尝试紧急迁移照片...');
+        ['daily-checkin-backup-0','daily-checkin-backup-1','daily-checkin-backup-2'].forEach(k => {
+          try { localStorage.removeItem(k); } catch(_e){}
+        });
+        const snapList = JSON.parse(localStorage.getItem('daily-checkin-snapshots') || '[]');
+        snapList.forEach(s => { try { localStorage.removeItem(s.key); } catch(_e){} });
+        localStorage.removeItem('daily-checkin-snapshots');
+        // 重试 save 一次
+        const json2 = JSON.stringify(state);
+        localStorage.setItem(STORAGE_KEY, json2);
+        console.log('✅ 紧急清理后 save 成功');
+        toast('✅ 已自动清理冗余备份，继续使用');
+        return;
+      } catch(e2) {
+        console.error('紧急清理也失败:', e2);
+      }
+      alert('⚠️ 手机 WebView 存储快满了（5MB 上限）！\n\n请立即：\n1. 点「📤 导出/导入」→ 下载 JSON 备份到网盘/微信文件传输助手\n2. 回到应用 → 点「🗑 清空本地」\n3. 重新导入 JSON 恢复数据\n\n新版照片会自动存到手机文件系统（不再占 5MB 配额）。');
     }
   }
 }
