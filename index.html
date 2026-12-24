@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.3 · 照片扩容</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.4 · 勾选保存修复</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1634,7 +1634,11 @@ function renderTopBar() {
     `${displayedDate} · 周${map[d.getDay()]} (${dayCN(displayedDate)})`;
 }
 function goToToday() { displayedDate = todayStr(); renderAll(); window.scrollTo({top:0, behavior:'smooth'}); }
-function goDate(n) { displayedDate = offsetDate(displayedDate, n); renderAll(); }
+function goDate(n) {
+  try { saveDiaryTo(); if (typeof saveTimer !== 'undefined') { clearTimeout(saveTimer); saveNow(); } } catch(e){}
+  displayedDate = offsetDate(displayedDate, n);
+  renderAll();
+}
 function backToHome() {
   // 切回看板视图 + 回到今天 + 滚到顶部
   currentView = 'kanban';
@@ -1829,7 +1833,10 @@ function calGotoMonth(m) {
 // 点日期：先把当前日记存好（绝不丢字），再把看板切到那天
 function calJump(dateStr) {
   if (currentView !== 'kanban') { displayedDate = dateStr; switchView('kanban'); return; }
-  try { saveDiaryTo(); } catch(e) { console.warn('save diary fail', e); }
+  try {
+    saveDiaryTo();
+    if (typeof saveTimer !== 'undefined') { clearTimeout(saveTimer); saveNow(); } // 强制 flush 防抖
+  } catch(e) { console.warn('save diary fail', e); }
   displayedDate = dateStr;
   const d = new Date(dateStr);
   calYear = d.getFullYear(); calMonth = d.getMonth();
@@ -2358,7 +2365,8 @@ function buildCheckRow(item, checkedArr, group) {
     if (!day[key]) day[key] = [];
     if (e.target.checked && !day[key].includes(item.id)) day[key].push(item.id);
     else day[key] = day[key].filter(x => x !== item.id);
-    autoSave();
+    // 勾选立刻写盘（不防抖），防止切日期时丢失
+    saveNow();
   });
 
   // 展示态 span → 点击变 <input> 编辑（用 input 而不是 contentEditable，中文 IME 才稳）
