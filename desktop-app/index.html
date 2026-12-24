@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.4 · 勾选保存修复</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.5 · 分数同步+保存重构</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1487,47 +1487,52 @@ function autoSave() {
 }
 function saveData() { saveNow(); }
 function saveNow() {
+  const json = JSON.stringify(state);
+  // 第一步：先写主数据（最重要，成功就不丢）
   try {
-    const json = JSON.stringify(state);
     localStorage.setItem(STORAGE_KEY, json);
-    // 同时写三份备份，轮询写入（每次换一份，避免同时覆盖全部）
-    const meta = JSON.parse(localStorage.getItem(META_KEY) || '{"backupIdx":0}');
-    meta.backupIdx = (meta.backupIdx + 1) % BACKUP_KEYS.length;
-    localStorage.setItem(BACKUP_KEYS[meta.backupIdx], json);
-    // 每 3 次再补写第二份，保证至少两份是新的
-    if ((meta.backupIdx + 1) % 3 === 0) {
-      localStorage.setItem(BACKUP_KEYS[(meta.backupIdx + 1) % 3], json);
-    }
-    meta.lastSave = new Date().toISOString();
-    meta.size = json.length;
-    localStorage.setItem(META_KEY, JSON.stringify(meta));
-    toast('已保存 ✓');
-    // 配置了云备份 Token 时：停止修改 8 秒后自动上传到 GitHub
-    scheduleCloudUpload();
   } catch(e) {
-    console.error('save fail', e);
+    console.error('主数据 save 失败', e);
     if (e.name === 'QuotaExceededError') {
-      // 尝试紧急迁移：先清备份，再让 PhotoStore 迁移
+      // 紧急清理：删备份和快照，腾空间
       try {
-        console.log('⚠️ QuotaExceededError，尝试紧急迁移照片...');
         ['daily-checkin-backup-0','daily-checkin-backup-1','daily-checkin-backup-2'].forEach(k => {
           try { localStorage.removeItem(k); } catch(_e){}
         });
         const snapList = JSON.parse(localStorage.getItem('daily-checkin-snapshots') || '[]');
         snapList.forEach(s => { try { localStorage.removeItem(s.key); } catch(_e){} });
         localStorage.removeItem('daily-checkin-snapshots');
-        // 重试 save 一次
-        const json2 = JSON.stringify(state);
-        localStorage.setItem(STORAGE_KEY, json2);
-        console.log('✅ 紧急清理后 save 成功');
-        toast('✅ 已自动清理冗余备份，继续使用');
-        return;
+        // 重试主数据
+        localStorage.setItem(STORAGE_KEY, json);
+        console.log('✅ 紧急清理后主数据 save 成功');
       } catch(e2) {
-        console.error('紧急清理也失败:', e2);
+        console.error('紧急清理也失败', e2);
+        alert('⚠️ 手机 WebView 存储快满了（5MB 上限）！\n\n请立即：\n1. 点「📤 导出/导入」→ 下载 JSON 备份\n2. 点「🗑 清空本地」\n3. 重新导入 JSON 恢复数据');
+        return;
       }
-      alert('⚠️ 手机 WebView 存储快满了（5MB 上限）！\n\n请立即：\n1. 点「📤 导出/导入」→ 下载 JSON 备份到网盘/微信文件传输助手\n2. 回到应用 → 点「🗑 清空本地」\n3. 重新导入 JSON 恢复数据\n\n新版照片会自动存到手机文件系统（不再占 5MB 配额）。');
+    } else {
+      return;
     }
   }
+  // 主数据已写成功 ✓
+
+  // 第二步：写备份（失败无所谓，主数据已保住）
+  try {
+    const meta = JSON.parse(localStorage.getItem(META_KEY) || '{"backupIdx":0}');
+    meta.backupIdx = (meta.backupIdx + 1) % BACKUP_KEYS.length;
+    localStorage.setItem(BACKUP_KEYS[meta.backupIdx], json);
+    if ((meta.backupIdx + 1) % 3 === 0) {
+      localStorage.setItem(BACKUP_KEYS[(meta.backupIdx + 1) % 3], json);
+    }
+    meta.lastSave = new Date().toISOString();
+    meta.size = json.length;
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch(e) {
+    console.warn('备份写失败（主数据已保住）', e);
+  }
+
+  toast('已保存 ✓');
+  scheduleCloudUpload();
 }
 
 // 启动时检查：上次导出是什么时候？超过 7 天提醒一次
@@ -1678,25 +1683,8 @@ function renderKanban() {
   renderTomorrowModulePicker(tmrw, tmModId);
   renderTodayModulePicker(tds, todayModId);
 
-  // 打卡得分 + 进度条（只有变化才更新 DOM，避免重排）
-  const score = computeScore(todayData);
-  document.getElementById('todayScore').textContent = score;
-  const doDone = (todayData.doChecked||[]).length;
-  const donDone = (todayData.dontChecked||[]).length;
-  const doTotal = state.checkLists.do.length;
-  const donTotal = state.checkLists.dont.length;
-  const progress = document.getElementById('todayCheckProgress');
-  const progressText = `✅ DO ${doDone}/${doTotal} &nbsp;|&nbsp; 🔴 DON'T ${donDone}/${donTotal}`;
-  if (progress.dataset.lastText !== progressText) {
-    progress.dataset.lastText = progressText;
-    const barColor = score>=75?'var(--success)':'var(--warning)';
-    progress.innerHTML = `
-      <div class="muted">${progressText}</div>
-      <div style="background:#151a24; height:6px; border-radius:3px; margin-top:6px; overflow:hidden;">
-        <div style="background:${barColor}; width:${Math.min(100,score)}%; height:100%; transition:width 0.3s;"></div>
-      </div>
-    `;
-  }
+  // 打卡得分 + 进度条
+  updateScoreUI(todayData);
 
   // 日记（只有切换日期才回填，防止光标跳到末尾）
   if (!window._diaryBoundDate || window._diaryBoundDate !== displayedDate) {
@@ -2339,6 +2327,31 @@ function computeScore(day) {
   return ((day.doChecked||[]).length + (day.dontChecked||[]).length) * 5;
 }
 
+// 立刻刷新分数 UI（不重渲染整个看板）
+function updateScoreUI(day) {
+  try {
+    const score = computeScore(day);
+    const scoreEl = document.getElementById('todayScore');
+    if (scoreEl) scoreEl.textContent = score;
+    const doDone = (day.doChecked||[]).length;
+    const donDone = (day.dontChecked||[]).length;
+    const doTotal = state.checkLists.do.length;
+    const donTotal = state.checkLists.dont.length;
+    const progress = document.getElementById('todayCheckProgress');
+    if (!progress) return;
+    const progressText = `✅ DO ${doDone}/${doTotal} &nbsp;|&nbsp; 🔴 DON'T ${donDone}/${donTotal}`;
+    if (progress.dataset.lastText === progressText) return;
+    progress.dataset.lastText = progressText;
+    const barColor = score>=75?'var(--success)':'var(--warning)';
+    progress.innerHTML = `
+      <div class="muted">${progressText}</div>
+      <div style="background:#151a24; height:6px; border-radius:3px; margin-top:6px; overflow:hidden;">
+        <div style="background:${barColor}; width:${Math.min(100,score)}%; height:100%; transition:width 0.3s;"></div>
+      </div>
+    `;
+  } catch(e) { console.warn('updateScoreUI fail', e); }
+}
+
 function renderChecklist() {
   const day = getDayDiary(displayedDate);
   const doList = document.getElementById('doList');
@@ -2365,8 +2378,10 @@ function buildCheckRow(item, checkedArr, group) {
     if (!day[key]) day[key] = [];
     if (e.target.checked && !day[key].includes(item.id)) day[key].push(item.id);
     else day[key] = day[key].filter(x => x !== item.id);
-    // 勾选立刻写盘（不防抖），防止切日期时丢失
+    // 立刻写盘
     saveNow();
+    // 立刻刷新分数 UI（不重渲染整个看板，避免输入框失焦）
+    updateScoreUI(day);
   });
 
   // 展示态 span → 点击变 <input> 编辑（用 input 而不是 contentEditable，中文 IME 才稳）
