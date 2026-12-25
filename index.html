@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.5 · 分数同步+保存重构</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.6 · 勾选状态独立存储</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1429,6 +1429,18 @@ function ensureStateShape() {
 
 // 旧数据迁移：只有 scheduleTemplates 没有 scheduleModules → 自动补模块库
 function migrateState(obj) {
+  // v7.2.6：把 day.doChecked/dontChecked 搬到独立的 checkinState
+  if (!obj.checkinState) obj.checkinState = {};
+  if (obj.diary && typeof obj.diary === 'object') {
+    for (const ds in obj.diary) {
+      const day = obj.diary[ds];
+      if (!obj.checkinState[ds]) obj.checkinState[ds] = { do: [], dont: [] };
+      if (day.doChecked && Array.isArray(day.doChecked)) obj.checkinState[ds].do = day.doChecked;
+      if (day.dontChecked && Array.isArray(day.dontChecked)) obj.checkinState[ds].dont = day.dontChecked;
+      delete day.doChecked;
+      delete day.dontChecked;
+    }
+  }
   if (!obj.scheduleModules || !obj.scheduleModules.length) {
     obj.scheduleModules = DEFAULT_MODULES.map(m => ({...m, blocks: m.blocks.map(b => ({...b}))}));
     // 旧数据里的 scheduleTemplates（8 个星期）按索引迁移到对应模块
@@ -2080,13 +2092,19 @@ function renderNotes() {
    ============================================================ */
 function getDayDiary(dateStr) {
   if (!state.diary[dateStr]) state.diary[dateStr] = {
-    weather:'', problem:'', content:'', photo:'', photoCaption:'',
-    doChecked:[], dontChecked:[]
+    weather:'', problem:'', content:'', photo:'', photoCaption:''
   };
   // 兼容旧数据：补字段
   if (!('photo' in state.diary[dateStr])) state.diary[dateStr].photo = '';
   if (!('photoCaption' in state.diary[dateStr])) state.diary[dateStr].photoCaption = '';
   return state.diary[dateStr];
+}
+
+// 独立的勾选状态存储（跟日期强绑定，不会因为 day 对象重建而丢失）
+function getCheckState(dateStr) {
+  if (!state.checkinState) state.checkinState = {};
+  if (!state.checkinState[dateStr]) state.checkinState[dateStr] = { do:[], dont:[] };
+  return state.checkinState[dateStr];
 }
 
 /* ============================================================
@@ -2323,18 +2341,25 @@ async function removePhoto() {
   renderPhotoArea(day);
   autoSave();
 }
-function computeScore(day) {
-  return ((day.doChecked||[]).length + (day.dontChecked||[]).length) * 5;
+function computeScore(dateStr) {
+  // 兼容旧调用：如果传的是对象（diary），从对象里取日期
+  let ds = dateStr;
+  if (dateStr && typeof dateStr === 'object') {
+    // 旧调用传的是 diary 对象，找不到日期，用 displayedDate 兜底
+    ds = displayedDate;
+  }
+  const cs = getCheckState(ds);
+  return ((cs.do||[]).length + (cs.dont||[]).length) * 5;
 }
 
-// 立刻刷新分数 UI（不重渲染整个看板）
-function updateScoreUI(day) {
+// 立刻刷新分数 UI（从 checkinState 算）
+function updateScoreUIFromCS(cs) {
   try {
-    const score = computeScore(day);
+    const doDone = (cs.do||[]).length;
+    const donDone = (cs.dont||[]).length;
+    const score = (doDone + donDone) * 5;
     const scoreEl = document.getElementById('todayScore');
     if (scoreEl) scoreEl.textContent = score;
-    const doDone = (day.doChecked||[]).length;
-    const donDone = (day.dontChecked||[]).length;
     const doTotal = state.checkLists.do.length;
     const donTotal = state.checkLists.dont.length;
     const progress = document.getElementById('todayCheckProgress');
@@ -2349,17 +2374,24 @@ function updateScoreUI(day) {
         <div style="background:${barColor}; width:${Math.min(100,score)}%; height:100%; transition:width 0.3s;"></div>
       </div>
     `;
-  } catch(e) { console.warn('updateScoreUI fail', e); }
+  } catch(e) { console.warn('updateScoreUIFromCS fail', e); }
+}
+
+// 兼容旧接口：从 day 对象算（renderKanban 用）
+function updateScoreUI(day) {
+  const cs = getCheckState(displayedDate);
+  updateScoreUIFromCS(cs);
 }
 
 function renderChecklist() {
-  const day = getDayDiary(displayedDate);
+  const cs = getCheckState(displayedDate);
+  console.log('[renderChecklist] date=', displayedDate, 'cs=', JSON.stringify(cs));
   const doList = document.getElementById('doList');
   const dontList = document.getElementById('dontList');
   doList.innerHTML = ''; dontList.innerHTML = '';
 
-  state.checkLists.do.forEach(item => doList.appendChild(buildCheckRow(item, day.doChecked||[], 'do')));
-  state.checkLists.dont.forEach(item => dontList.appendChild(buildCheckRow(item, day.dontChecked||[], 'dont')));
+  state.checkLists.do.forEach(item => doList.appendChild(buildCheckRow(item, cs.do, 'do')));
+  state.checkLists.dont.forEach(item => dontList.appendChild(buildCheckRow(item, cs.dont, 'dont')));
 }
 function buildCheckRow(item, checkedArr, group) {
   const div = document.createElement('div');
@@ -2373,15 +2405,15 @@ function buildCheckRow(item, checkedArr, group) {
   const list = () => group === 'do' ? state.checkLists.do : state.checkLists.dont;
 
   div.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
-    const day = getDayDiary(displayedDate);
-    const key = group === 'do' ? 'doChecked' : 'dontChecked';
-    if (!day[key]) day[key] = [];
-    if (e.target.checked && !day[key].includes(item.id)) day[key].push(item.id);
-    else day[key] = day[key].filter(x => x !== item.id);
+    const cs = getCheckState(displayedDate);
+    const key = group === 'do' ? 'do' : 'dont';
+    if (e.target.checked && !cs[key].includes(item.id)) cs[key].push(item.id);
+    else cs[key] = cs[key].filter(x => x !== item.id);
+    console.log('[CHECKBOX]', displayedDate, group, item.id, e.target.checked, '→', JSON.stringify(cs));
     // 立刻写盘
     saveNow();
-    // 立刻刷新分数 UI（不重渲染整个看板，避免输入框失焦）
-    updateScoreUI(day);
+    // 立刻刷新分数 UI（用 cs 计算）
+    updateScoreUIFromCS(cs);
   });
 
   // 展示态 span → 点击变 <input> 编辑（用 input 而不是 contentEditable，中文 IME 才稳）
@@ -2422,11 +2454,15 @@ function buildCheckRow(item, checkedArr, group) {
     const listRef = list();
     const idx = listRef.findIndex(x => x.id === item.id);
     if (idx >= 0) listRef.splice(idx, 1);
-    Object.values(state.diary).forEach(d => {
-      const k = group === 'do' ? 'doChecked' : 'dontChecked';
-      if (d[k]) d[k] = d[k].filter(x => x !== item.id);
-    });
-    autoSave(); renderChecklist();
+    // 清理所有日期的勾选状态
+    if (state.checkinState) {
+      for (const ds in state.checkinState) {
+        const cs = state.checkinState[ds];
+        const k = group === 'do' ? 'do' : 'dont';
+        if (cs[k]) cs[k] = cs[k].filter(x => x !== item.id);
+      }
+    }
+    saveNow(); renderChecklist();
   });
   return div;
 }
@@ -2456,7 +2492,7 @@ function renderHistory() {
   }
   dates.forEach(ds => {
     const d = state.diary[ds];
-    const score = computeScore(d);
+    const score = computeScore(ds);
     const preview = (d.content || d.thoughts || d.problem || '').slice(0, 28);
     const item = document.createElement('div');
     item.className = 'history-item';
@@ -2583,7 +2619,7 @@ function generateWord(startStr, endStr) {
 
   dates.forEach(ds => {
     const day = state.diary[ds] || {};
-    const dayScore = computeScore(day);
+    const dayScore = computeScore(ds);
 
     paragraphs.push(new Paragraph({
       spacing: { before: 300 },
