@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.1 · 输入滚动修复</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.2 · 全输入框防干扰</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1766,9 +1766,8 @@ function renderKanban() {
   updateScoreUI(todayData);
 
   // 日记（只有切换日期才回填，防止光标跳到末尾）
-  // v7.3.1：如果用户正在任何日记输入框里打字，跳过回填，保住光标
-  const _typingEl = document.activeElement;
-  const _typing = _typingEl && ['diaryContent','diaryProblem','diarySparkle','diaryPhotoCaption'].includes(_typingEl.id);
+  // v7.3.2：统一用 isTypingInInput() 检查
+  const _typing = isTypingInInput();
   if (!_typing && (!window._diaryBoundDate || window._diaryBoundDate !== displayedDate)) {
     document.getElementById('diaryDate').value = tds;
     document.getElementById('diaryWeather').value = todayData.weather || '晴';
@@ -1977,6 +1976,10 @@ function renderTodayModulePicker(dateStr, selectedId) {
 let currentEditModuleIdx = 0; // 当前编辑哪个模块
 
 function renderScheduleEditor() {
+  // v7.3.2：如果正在 contenteditable 单元格里打字，跳过重建（保住光标）
+  const _ce = document.activeElement;
+  if (_ce && _ce.isContentEditable) return;
+
   // 填充模块选择下拉框
   const sel = document.getElementById('moduleSelect');
   if (sel) {
@@ -2092,6 +2095,10 @@ function confirmResetWeek() {
    书籍视图
    ============================================================ */
 function renderBooks() {
+  // v7.3.2：如果正在书籍输入框里打字，跳过重建（保住光标）
+  const _be = document.activeElement;
+  if (_be && (_be.tagName === 'INPUT' || _be.tagName === 'TEXTAREA') && _be.closest && _be.closest('#bookList')) return;
+
   const list = document.getElementById('bookList');
   list.innerHTML = '';
   state.books.forEach((b, idx) => {
@@ -2132,7 +2139,9 @@ function renderBooks() {
     });
   });
 
-  document.getElementById('yearlyBooks').value = state.yearlyBooks || '';
+  if (!isTypingInInput()) {
+    document.getElementById('yearlyBooks').value = state.yearlyBooks || '';
+  }
 }
 function addBook() {
   state.books.push({ id: 'b'+Math.random().toString(36).slice(2,7), name:'', type:'', time:'', purpose:'', note:'' });
@@ -2155,6 +2164,7 @@ document.addEventListener('input', (e) => {
    曾国藩/金句视图
    ============================================================ */
 function renderNotes() {
+  if (isTypingInInput()) return; // 打字期间不回填，保住光标
   document.getElementById('zengText').value = state.zengText || DEFAULT_ZENG;
   document.getElementById('quotesText').value = state.quotesText || DEFAULT_QUOTES;
 }
@@ -2449,8 +2459,11 @@ function updateScoreUI(day) {
 }
 
 function renderChecklist() {
+  // v7.3.2：如果正在编辑某条打卡文字（text-edit input 聚焦），跳过重建
+  const _ce = document.activeElement;
+  if (_ce && _ce.classList && _ce.classList.contains('text-edit')) return;
+
   const cs = getCheckState(displayedDate);
-  console.log('[renderChecklist] date=', displayedDate, 'cs=', JSON.stringify(cs));
   const doList = document.getElementById('doList');
   const dontList = document.getElementById('dontList');
   doList.innerHTML = ''; dontList.innerHTML = '';
@@ -3651,50 +3664,23 @@ function openFullscreenDiary(sourceId) {
   document.body.style.overflow = 'hidden';
   document.body.style.overscrollBehavior = 'none';
 
-  // ===== 键盘弹出自适应：用 visualViewport 实时调整高度 =====
-  // v7.3.1 修复：只调整高度，不再强制 scrollTop（避免跟用户滚动打架）
+  // ===== 键盘弹出自适应：只调高度，绝不碰 scrollTop =====
+  // v7.3.2：彻底删除所有手动滚动逻辑（autoScrollToCursor / keyup / click 全删）
+  // 浏览器对 textarea 的 input/delete/数字键原生处理最可靠，JS 干预只会越帮越忙
   if (window.visualViewport) {
     const onVvResize = () => {
-      const vh = window.visualViewport.height;
-      root.style.height = vh + 'px';
-      // 不强制滚到底部，让 autoScrollToCursor 自己处理
+      root.style.height = window.visualViewport.height + 'px';
     };
     window.visualViewport.addEventListener('resize', onVvResize);
-    // 注意：不监听 scroll，避免跟 textarea 内部滚动互相干扰
   }
 
-  // ===== 输入时自动滚动到光标（v7.3.1 修复版）=====
-  // 问题：旧版用 keyup + selectionStart 算行号，删除/数字键时序不同步 → 光标跑前面
-  // 新方案：只监听 input（值真正变化后才触发），用 textarea 原生滚动
-  const autoScrollToCursor = () => {
-    requestAnimationFrame(() => {
-      try {
-        // 让 textarea 自己处理滚动（浏览器对 input 事件的原生处理最可靠）
-        // 但如果内容超过可视区，强制把光标滚到中间
-        if (fs.scrollHeight > fs.clientHeight) {
-          const lineHeight = parseFloat(getComputedStyle(fs).lineHeight) || 24;
-          const caretLine = fs.value.substring(0, fs.selectionStart).split('\n').length;
-          const cursorY = (caretLine - 1) * lineHeight;
-          // 光标在可视区内就不滚，不在就滚到中间
-          if (cursorY < fs.scrollTop || cursorY > fs.scrollTop + fs.clientHeight - lineHeight) {
-            fs.scrollTop = Math.max(0, cursorY - fs.clientHeight / 2);
-          }
-        }
-      } catch(e) {}
-    });
-  };
-  fs.removeEventListener('input', fs.__autoScrollHandler);
-  fs.__autoScrollHandler = autoScrollToCursor;
-  fs.addEventListener('input', autoScrollToCursor);
-  // 点击时也滚动（用户点到中间时）
-  fs.addEventListener('click', autoScrollToCursor);
-  // 去掉 keyup（中文/删除键时序不同步，是 bug 根源）
-
+  // 打开时 focus + 光标到末尾（只做这一次，之后浏览器自己管）
   setTimeout(() => {
     try {
       fs.focus();
-      fs.setSelectionRange(fs.value.length, fs.value.length);
-      // 滚到底部
+      const len = fs.value.length;
+      fs.setSelectionRange(len, len);
+      // 只在打开时滚一次到底，之后不再干预
       fs.scrollTop = fs.scrollHeight;
     } catch(e){}
   }, 80);
@@ -3746,6 +3732,14 @@ async function clearAll() {
    工具
    ============================================================ */
 function escapeHtml(s) { return String(s).replace(/[<>]/g, c => c === '<' ? '&lt;' : '&gt;'); }
+
+// v7.3.2：统一打字锁——检查当前是否在任何输入框里打字
+// 所有 render* 函数在回填 value 前都要先调这个
+const TYPING_IDS = ['diaryContent','diaryProblem','diarySparkle','diaryPhotoCaption','yearlyBooks','zengText','quotesText'];
+function isTypingInInput() {
+  const el = document.activeElement;
+  return !!(el && TYPING_IDS.includes(el.id));
+}
 let toastTimer = null;
 function toast(msg) {
   const t = document.getElementById('toast');
