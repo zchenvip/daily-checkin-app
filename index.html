@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.2.6 · 勾选状态独立存储</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.0 · IndexedDB 持久化</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1420,6 +1420,7 @@ function getDefaultData() {
 
 // 渲染前的兜底：任何入口（导入/迁移失败/旧数据）进来都保证结构完整
 function ensureStateShape() {
+  if (!state) return; // 数据还在异步加载中
   if (!state.scheduleModules || !state.scheduleModules.length) {
     migrateState(state);
     saveNow();
@@ -1462,33 +1463,133 @@ function migrateState(obj) {
 }
 
 /* ============================================================
+   IndexedDB 持久层（v7.3.0 起，替代 localStorage 的 5MB 限制）
+   - db: daily-checkin-db, store: kv, key: 'state'
+   - 异步读写，写入完成前不影响内存 state
+   ============================================================ */
+const IDB = {
+  db: null,
+  ready: null,
+  open() {
+    if (this.ready) return this.ready;
+    this.ready = new Promise((resolve, reject) => {
+      try {
+        const req = indexedDB.open('daily-checkin-db', 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        };
+        req.onsuccess = (e) => { this.db = e.target.result; resolve(this.db); };
+        req.onerror = () => reject(req.error);
+      } catch(e) { reject(e); }
+    });
+    return this.ready;
+  },
+  async get(key) {
+    try {
+      const db = await this.open();
+      return new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readonly');
+        const r = tx.objectStore('kv').get(key);
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => resolve(undefined);
+      });
+    } catch(e) { return undefined; }
+  },
+  async set(key, value) {
+    try {
+      const db = await this.open();
+      return new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch(e) { return false; }
+  },
+  async del(key) {
+    try {
+      const db = await this.open();
+      return new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch(e) { return false; }
+  }
+};
+
+/* ============================================================
    存储
    ============================================================ */
-let state = loadState();
-function loadState() {
-  // 优先读主存储，坏了就轮询三份备份
+let state = null; // 启动时异步从 IndexedDB 加载
+let stateReady = loadStateAsync();
+
+// 从 localStorage 读旧数据（一次性迁移用）
+function _loadFromLocalStorage() {
   const candidates = [STORAGE_KEY, ...BACKUP_KEYS];
-  let lastError = null;
+  let best = null;
+  let bestSize = -1;
   for (const key of candidates) {
     try {
       const raw = localStorage.getItem(key);
       if (raw) {
         const obj = JSON.parse(raw);
         if (obj && typeof obj === 'object' && obj !== null && obj.checkLists) {
-          // 迁移旧数据（加模块库）
-          migrateState(obj);
-          const migratedJson = JSON.stringify(obj);
-          // 成功加载 → 把迁移后的完整数据写回主存储（自愈）
-          if (localStorage.getItem(STORAGE_KEY) !== migratedJson) {
-            localStorage.setItem(STORAGE_KEY, migratedJson);
-            if (key !== STORAGE_KEY) toast('⚠️ 主数据损坏，已自动从备份恢复');
-          }
-          return obj;
+          // 取"最大"的那份（最新的数据通常最大）
+          if (raw.length > bestSize) { best = obj; bestSize = raw.length; }
         }
       }
-    } catch(e) { lastError = e; }
+    } catch(e) {}
   }
-  return getDefaultData();
+  return best;
+}
+
+// 异步加载：先 IndexedDB，没有再读 localStorage（迁移），都没有用默认数据
+async function loadStateAsync() {
+  // 1. 先试 IndexedDB
+  let obj = null;
+  try {
+    obj = await IDB.get('state');
+    if (obj && obj.checkLists) {
+      console.log('✅ 从 IndexedDB 加载数据');
+    } else {
+      obj = null;
+    }
+  } catch(e) { console.warn('IDB get fail', e); }
+
+  // 2. IDB 没有 → 读 localStorage 旧数据
+  if (!obj) {
+    obj = _loadFromLocalStorage();
+    if (obj) {
+      console.log('📦 从 localStorage 迁移旧数据到 IndexedDB');
+      migrateState(obj);
+      await IDB.set('state', obj);
+      // 迁移后清空 localStorage（腾空间）
+      try {
+        [STORAGE_KEY, ...BACKUP_KEYS, META_KEY, 'daily-checkin-snapshots'].forEach(k => {
+          try { localStorage.removeItem(k); } catch(_e){}
+        });
+      } catch(e) {}
+    }
+  }
+
+  // 3. 都没有 → 默认数据
+  if (!obj) {
+    obj = getDefaultData();
+    await IDB.set('state', obj);
+  }
+
+  migrateState(obj);
+  state = obj;
+  // 数据就绪后再渲染
+  renderAll();
+  // 迁移照片（native 环境）
+  if (typeof PhotoStore !== 'undefined') {
+    try { await PhotoStore.migrateAll(state); } catch(e) { console.warn('photo migrate fail', e); }
+  }
+  return state;
 }
 
 // 持久化：主存储 + 三份备份同时写，防止浏览器清数据
@@ -1498,69 +1599,38 @@ function autoSave() {
   saveTimer = setTimeout(saveNow, 500);
 }
 function saveData() { saveNow(); }
-function saveNow() {
-  const json = JSON.stringify(state);
-  // 第一步：先写主数据（最重要，成功就不丢）
+// saveNow 是异步的（写 IndexedDB），调用方不用 await
+let _saveWarned = false;
+async function saveNow() {
+  if (!state) return;
   try {
-    localStorage.setItem(STORAGE_KEY, json);
-  } catch(e) {
-    console.error('主数据 save 失败', e);
-    if (e.name === 'QuotaExceededError') {
-      // 紧急清理：删备份和快照，腾空间
-      try {
-        ['daily-checkin-backup-0','daily-checkin-backup-1','daily-checkin-backup-2'].forEach(k => {
-          try { localStorage.removeItem(k); } catch(_e){}
-        });
-        const snapList = JSON.parse(localStorage.getItem('daily-checkin-snapshots') || '[]');
-        snapList.forEach(s => { try { localStorage.removeItem(s.key); } catch(_e){} });
-        localStorage.removeItem('daily-checkin-snapshots');
-        // 重试主数据
-        localStorage.setItem(STORAGE_KEY, json);
-        console.log('✅ 紧急清理后主数据 save 成功');
-      } catch(e2) {
-        console.error('紧急清理也失败', e2);
-        alert('⚠️ 手机 WebView 存储快满了（5MB 上限）！\n\n请立即：\n1. 点「📤 导出/导入」→ 下载 JSON 备份\n2. 点「🗑 清空本地」\n3. 重新导入 JSON 恢复数据');
-        return;
-      }
+    const ok = await IDB.set('state', state);
+    if (ok) {
+      toast('已保存 ✓');
     } else {
-      return;
+      throw new Error('IDB set returned false');
     }
-  }
-  // 主数据已写成功 ✓
-
-  // 第二步：写备份（失败无所谓，主数据已保住）
-  try {
-    const meta = JSON.parse(localStorage.getItem(META_KEY) || '{"backupIdx":0}');
-    meta.backupIdx = (meta.backupIdx + 1) % BACKUP_KEYS.length;
-    localStorage.setItem(BACKUP_KEYS[meta.backupIdx], json);
-    if ((meta.backupIdx + 1) % 3 === 0) {
-      localStorage.setItem(BACKUP_KEYS[(meta.backupIdx + 1) % 3], json);
-    }
-    meta.lastSave = new Date().toISOString();
-    meta.size = json.length;
-    localStorage.setItem(META_KEY, JSON.stringify(meta));
   } catch(e) {
-    console.warn('备份写失败（主数据已保住）', e);
+    console.error('IDB save 失败', e);
+    // 兜底 localStorage
+    try {
+      const json = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, json);
+      toast('已保存 ✓');
+    } catch(e2) {
+      if (!_saveWarned) {
+        _saveWarned = true;
+        alert('⚠️ 数据保存失败！请立即点「📤 导出/导入」下载 JSON 备份，防止数据丢失。');
+      }
+    }
   }
-
-  toast('已保存 ✓');
   scheduleCloudUpload();
 }
 
 // 启动时检查：上次导出是什么时候？超过 7 天提醒一次
+// v7.3.0：数据已迁到 IndexedDB（容量几百 MB），不再提示"5MB 配额"
 function checkBackupReminder() {
   try {
-    // 计算当前存储用量
-    let totalSize = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      const v = localStorage.getItem(k);
-      totalSize += (k.length + (v ? v.length : 0)) * 2; // UTF-16
-    }
-    const sizeKB = (totalSize / 1024).toFixed(0);
-    const sizeMB = (totalSize / 1024 / 1024).toFixed(2);
-    console.log('📊 当前存储用量:', sizeKB, 'KB =', sizeMB, 'MB / 5MB');
-
     const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
     const lastExport = meta.lastExport ? new Date(meta.lastExport) : null;
     const now = new Date();
@@ -1568,10 +1638,6 @@ function checkBackupReminder() {
       setTimeout(() => toast('💡 首次使用：建议点 📤 导出 JSON 到网盘备份一次'), 1500);
     } else if ((now - lastExport) > 7 * 24 * 3600 * 1000) {
       setTimeout(() => toast('⚠️ 已超过 7 天没导出备份，记得下载 JSON 到网盘'), 2000);
-    }
-    // 用量超过 3.5MB 时提醒
-    if (totalSize > 3.5 * 1024 * 1024) {
-      setTimeout(() => toast('⚠️ 本地存储已用 ' + sizeMB + 'MB / 5MB，建议导出备份'), 3000);
     }
   } catch(e){}
 }
@@ -1626,6 +1692,7 @@ function toggleCard(btn) {
    主渲染入口
    ============================================================ */
 function renderAll() {
+  if (!state) return; // 数据还在异步加载中，跳过
   ensureStateShape(); // 兜底：结构不完整时现场修复
   renderTopBar();
   if (currentView === 'kanban') {
@@ -1699,7 +1766,9 @@ function renderKanban() {
   updateScoreUI(todayData);
 
   // 日记（只有切换日期才回填，防止光标跳到末尾）
-  if (!window._diaryBoundDate || window._diaryBoundDate !== displayedDate) {
+  // v7.3.0：如果用户正在 diaryContent 里打字，跳过回填，保住光标
+  const _typing = document.activeElement && document.activeElement.id === 'diaryContent';
+  if (!_typing && (!window._diaryBoundDate || window._diaryBoundDate !== displayedDate)) {
     document.getElementById('diaryDate').value = tds;
     document.getElementById('diaryWeather').value = todayData.weather || '晴';
     document.getElementById('diarySparkle').value = todayData.sparkle || '';
@@ -1708,9 +1777,11 @@ function renderKanban() {
     document.getElementById('diaryPhotoCaption').value = todayData.photoCaption || '';
     window._diaryBoundDate = displayedDate;
   }
-  renderPhotoArea(todayData);
+  // 照片区域也异步，打字期间跳过
+  if (!_typing) renderPhotoArea(todayData);
 
-  renderHistory();
+  // 历史列表：打字期间不重建（避免 input 事件触发 renderAll 时抖动）
+  if (!_typing) renderHistory();
 }
 
 /* ============================================================
@@ -2272,18 +2343,11 @@ const PhotoStore = {
 
     if (migrated > 0) {
       console.log('✅ PhotoStore 迁移完成：' + migrated + ' 张照片已转存到本地文件');
-      // 直接写 localStorage，不走 autoSave（autoSave 会同时写 3 份备份，又占空间）
       try {
-        const json = JSON.stringify(state);
-        localStorage.setItem(STORAGE_KEY, json);
-        const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
-        meta.lastSave = new Date().toISOString();
-        meta.size = json.length;
-        meta.migratedPhotos = migrated;
-        localStorage.setItem(META_KEY, JSON.stringify(meta));
+        await IDB.set('state', state);
         setTimeout(() => toast('✅ 已迁移 ' + migrated + ' 张照片到本地文件，空间已释放'), 800);
       } catch(e) {
-        console.error('迁移后 save 失败:', e);
+        console.error('迁移后 IDB save 失败:', e);
       }
     }
   },
@@ -3372,18 +3436,15 @@ function formatTime(iso) {
     return Math.floor(diff/86400) + ' 天前 (' + d.toLocaleDateString() + ')';
   } catch(e) { return iso; }
 }
-function renderBackupStatus() {
+async function renderBackupStatus() {
   const box = document.getElementById('backupStatusCard');
   if (!box) return;
   try {
     const meta = JSON.parse(localStorage.getItem(META_KEY) || '{}');
     const sizes = [];
-    const mainRaw = localStorage.getItem(STORAGE_KEY);
-    sizes.push({name:'主存储', ok:!!mainRaw, size: mainRaw? mainRaw.length:0});
-    BACKUP_KEYS.forEach((k,i) => {
-      const r = localStorage.getItem(k);
-      sizes.push({name:'备份'+(i+1), ok:!!r && r.length > 100, size: r? r.length:0});
-    });
+    // v7.3.0：主存储是 IndexedDB
+    const idbState = await IDB.get('state');
+    sizes.push({name:'IndexedDB 主存储', ok:!!idbState, size: idbState? JSON.stringify(idbState).length:0});
     const days = Object.keys(state.diary || {}).length;
     const sizeStr = sizes.map(s => (s.ok? '✅':'❌') + s.name + ' ' + formatSize(s.size)).join('　');
     const lastSave = formatTime(meta.lastSave);
@@ -3404,13 +3465,9 @@ function renderBackupStatus() {
     `;
   } catch(e) { box.innerHTML = '读取状态失败'; }
 }
-function forceCreateBackup() {
-  saveNow();
-  // 所有三份备份都立刻写一遍
-  const json = JSON.stringify(state);
-  localStorage.setItem(STORAGE_KEY, json);
-  BACKUP_KEYS.forEach(k => localStorage.setItem(k, json));
-  toast('🔒 三份本地备份已全部刷新');
+async function forceCreateBackup() {
+  await saveNow();
+  toast('🔒 备份已刷新（IndexedDB）');
   renderBackupStatus();
 }
 
@@ -3419,32 +3476,20 @@ function forceCreateBackup() {
    ============================================================ */
 const SNAPSHOT_META_KEY = 'daily-checkin-snapshots';
 const SNAPSHOT_MAX = 5;
-function createSnapshot(label) {
+async function createSnapshot(label) {
   try {
-    const json = JSON.stringify(state);
     const ts = Date.now();
-    const key = 'daily-checkin-snapshot-' + ts;
+    const key = 'snapshot-' + ts;
+    // 快照存 IndexedDB（不再占 localStorage 5MB）
+    await IDB.set(key, state);
+    // 快照列表存 localStorage（小数据，没问题）
     let list = [];
     try { list = JSON.parse(localStorage.getItem(SNAPSHOT_META_KEY) || '[]'); } catch(e) { list = []; }
-    let saved = false;
-    try {
-      localStorage.setItem(key, json);
-      saved = true;
-    } catch(e) {
-      // 空间不足 → 从最旧的快照开始删，腾出地方
-      list.sort((a,b) => a.ts - b.ts);
-      while (list.length) {
-        const old = list.shift();
-        try { localStorage.removeItem(old.key); } catch(_e) {}
-        try { localStorage.setItem(key, json); saved = true; break; } catch(_e2) {}
-      }
-    }
-    if (!saved) { toast('⚠️ 本地空间不足，快照未创建'); return; }
-    list.push({key, ts, label: label || '快照', size: json.length});
+    list.push({key, ts, label: label || '快照', size: JSON.stringify(state).length});
     list.sort((a,b) => a.ts - b.ts);
     while (list.length > SNAPSHOT_MAX) {
       const old = list.shift();
-      try { localStorage.removeItem(old.key); } catch(_e) {}
+      try { await IDB.del(old.key); } catch(e) {}
     }
     localStorage.setItem(SNAPSHOT_META_KEY, JSON.stringify(list));
   } catch(e) { console.warn('snapshot fail', e); }
@@ -3473,17 +3518,16 @@ function renderSnapshotList() {
     </div>
   `).join('');
 }
-function restoreSnapshot(key) {
-  const raw = localStorage.getItem(key);
-  if (!raw) { alert('这份快照的数据已不存在（可能被更新的快照挤出）'); return; }
+async function restoreSnapshot(key) {
+  const data = await IDB.get(key);
+  if (!data) { alert('这份快照的数据已不存在（可能被更新的快照挤出）'); return; }
   if (!confirm('确定回滚到这份快照？\n当前数据会先自动存一份快照，不会丢失。')) return;
   try {
     saveDiaryTo();
-    createSnapshot('回滚前自动快照');
-    const data = JSON.parse(raw);
+    await createSnapshot('回滚前自动快照');
     migrateState(data);
     state = data;
-    saveNow();
+    await saveNow();
     toast('已回滚 ✓');
     closeModal('modalExport');
     renderAll();
@@ -3669,12 +3713,14 @@ document.addEventListener('keydown', (e) => {
 /* ============================================================
    清空
    ============================================================ */
-function clearAll() {
+async function clearAll() {
   if (!confirm('⚠️ 清空全部数据？不可恢复！')) return;
   if (!confirm('再确认')) return;
   if (!confirm('最后一次：真的要全部清空？')) return;
-  localStorage.removeItem(STORAGE_KEY);
+  try { localStorage.removeItem(STORAGE_KEY); } catch(e){}
+  try { await IDB.del('state'); } catch(e){}
   state = getDefaultData();
+  await IDB.set('state', state);
   renderAll(); closeModal('modalSync');
   toast('已重置');
 }
