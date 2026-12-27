@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.0 · IndexedDB 持久化</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.1 · 输入滚动修复</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -1766,8 +1766,9 @@ function renderKanban() {
   updateScoreUI(todayData);
 
   // 日记（只有切换日期才回填，防止光标跳到末尾）
-  // v7.3.0：如果用户正在 diaryContent 里打字，跳过回填，保住光标
-  const _typing = document.activeElement && document.activeElement.id === 'diaryContent';
+  // v7.3.1：如果用户正在任何日记输入框里打字，跳过回填，保住光标
+  const _typingEl = document.activeElement;
+  const _typing = _typingEl && ['diaryContent','diaryProblem','diarySparkle','diaryPhotoCaption'].includes(_typingEl.id);
   if (!_typing && (!window._diaryBoundDate || window._diaryBoundDate !== displayedDate)) {
     document.getElementById('diaryDate').value = tds;
     document.getElementById('diaryWeather').value = todayData.weather || '晴';
@@ -3651,35 +3652,51 @@ function openFullscreenDiary(sourceId) {
   document.body.style.overscrollBehavior = 'none';
 
   // ===== 键盘弹出自适应：用 visualViewport 实时调整高度 =====
+  // v7.3.1 修复：只调整高度，不再强制 scrollTop（避免跟用户滚动打架）
   if (window.visualViewport) {
-    const onVvChange = () => {
+    const onVvResize = () => {
       const vh = window.visualViewport.height;
       root.style.height = vh + 'px';
-      // 把光标区域滚到可视区
-      try { fs.scrollTop = fs.scrollHeight; } catch(e) {}
+      // 不强制滚到底部，让 autoScrollToCursor 自己处理
     };
-    window.visualViewport.addEventListener('resize', onVvChange);
-    window.visualViewport.addEventListener('scroll', onVvChange);
+    window.visualViewport.addEventListener('resize', onVvResize);
+    // 注意：不监听 scroll，避免跟 textarea 内部滚动互相干扰
   }
 
-  // ===== 输入时自动滚动到光标 =====
+  // ===== 输入时自动滚动到光标（v7.3.1 修复版）=====
+  // 问题：旧版用 keyup + selectionStart 算行号，删除/数字键时序不同步 → 光标跑前面
+  // 新方案：只监听 input（值真正变化后才触发），用 textarea 原生滚动
   const autoScrollToCursor = () => {
     requestAnimationFrame(() => {
-      // 光标所在行的位置
-      const lineHeight = parseFloat(getComputedStyle(fs).lineHeight) || 24;
-      const caretLine = fs.value.substr(0, fs.selectionStart).split('\n').length;
-      const targetTop = (caretLine - 1) * lineHeight - fs.clientHeight * 0.4;
-      fs.scrollTop = Math.max(0, targetTop);
+      try {
+        // 让 textarea 自己处理滚动（浏览器对 input 事件的原生处理最可靠）
+        // 但如果内容超过可视区，强制把光标滚到中间
+        if (fs.scrollHeight > fs.clientHeight) {
+          const lineHeight = parseFloat(getComputedStyle(fs).lineHeight) || 24;
+          const caretLine = fs.value.substring(0, fs.selectionStart).split('\n').length;
+          const cursorY = (caretLine - 1) * lineHeight;
+          // 光标在可视区内就不滚，不在就滚到中间
+          if (cursorY < fs.scrollTop || cursorY > fs.scrollTop + fs.clientHeight - lineHeight) {
+            fs.scrollTop = Math.max(0, cursorY - fs.clientHeight / 2);
+          }
+        }
+      } catch(e) {}
     });
   };
   fs.removeEventListener('input', fs.__autoScrollHandler);
   fs.__autoScrollHandler = autoScrollToCursor;
   fs.addEventListener('input', autoScrollToCursor);
+  // 点击时也滚动（用户点到中间时）
   fs.addEventListener('click', autoScrollToCursor);
-  fs.addEventListener('keyup', autoScrollToCursor);
+  // 去掉 keyup（中文/删除键时序不同步，是 bug 根源）
 
   setTimeout(() => {
-    try { fs.focus(); fs.setSelectionRange(fs.value.length, fs.value.length); fs.scrollTop = fs.scrollHeight; } catch(e){}
+    try {
+      fs.focus();
+      fs.setSelectionRange(fs.value.length, fs.value.length);
+      // 滚到底部
+      fs.scrollTop = fs.scrollHeight;
+    } catch(e){}
   }, 80);
 }
 function closeFullscreenDiary() {
