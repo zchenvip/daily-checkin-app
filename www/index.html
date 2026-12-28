@@ -536,7 +536,7 @@
   /* ============ 全屏日记 Modal ============ */
   .diary-fullscreen {
     position: fixed; left: 0; right: 0; top: 0;
-    height: 100dvh; height: 100vh; /* 100dvh 优先，旧浏览器 fallback 100vh */
+    height: 100vh; /* v7.3.5：只用 100vh，不用 100dvh——dvh 在键盘弹起时变化会打断 IME */
     z-index: 300;
     background: linear-gradient(135deg, #1c2330 0%, #1c2330 50%, #1c2330 100%);
     backdrop-filter: blur(12px);
@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.4 · 记事本模式</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.5 · 中文IME修复</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -3661,8 +3661,24 @@ function openFullscreenDiary(sourceId) {
   root.classList.add('show');
   document.body.style.overflow = 'hidden';
   document.body.style.overscrollBehavior = 'none';
-  // v7.3.4：参考手机记事本——不手动调 height，不监听 resize，不碰 scrollTop/光标
-  // 让 CSS 的 100dvh + WebView 原生处理键盘弹起，JS 打开后完全不干预 textarea
+
+  // v7.3.5：键盘弹起自适应，但 IME 组合期间（中文打字）不调高度，防止打断组合
+  let _composing = false;
+  fs.addEventListener('compositionstart', () => { _composing = true; });
+  fs.addEventListener('compositionend', () => {
+    _composing = false;
+    // 组合结束后再补一次高度调整
+    if (window.visualViewport) {
+      root.style.height = window.visualViewport.height + 'px';
+    }
+  });
+  if (window.visualViewport) {
+    const onVvResize = () => {
+      if (_composing) return; // 中文组合中，不碰高度
+      root.style.height = window.visualViewport.height + 'px';
+    };
+    window.visualViewport.addEventListener('resize', onVvResize);
+  }
 
   // 打开时只 focus 一次，光标位置让用户自己点
   setTimeout(() => {
