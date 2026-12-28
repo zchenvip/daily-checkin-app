@@ -1231,7 +1231,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.3 · 光标守卫</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.4 · 记事本模式</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -3659,54 +3659,16 @@ function openFullscreenDiary(sourceId) {
   fs.value = src.value;
   const root = document.getElementById('diaryFullscreen');
   root.classList.add('show');
-  // 锁死高度，防止手机地址栏伸缩导致忽大忽小
-  root.style.height = window.innerHeight + 'px';
   document.body.style.overflow = 'hidden';
   document.body.style.overscrollBehavior = 'none';
+  // v7.3.4：参考手机记事本——不手动调 height，不监听 resize，不碰 scrollTop/光标
+  // 让 CSS 的 100dvh + WebView 原生处理键盘弹起，JS 打开后完全不干预 textarea
 
-  // ===== 键盘弹出自适应：只调高度，绝不碰 scrollTop =====
-  // v7.3.2：彻底删除所有手动滚动逻辑（autoScrollToCursor / keyup / click 全删）
-  // 浏览器对 textarea 的 input/delete/数字键原生处理最可靠，JS 干预只会越帮越忙
-  if (window.visualViewport) {
-    const onVvResize = () => {
-      root.style.height = window.visualViewport.height + 'px';
-    };
-    window.visualViewport.addEventListener('resize', onVvResize);
-  }
-
-  // 打开时 focus + 光标到末尾（只做这一次）
+  // 打开时只 focus 一次，光标位置让用户自己点
   setTimeout(() => {
-    try {
-      fs.focus();
-      const len = fs.value.length;
-      fs.setSelectionRange(len, len);
-      fs.scrollTop = fs.scrollHeight;
-    } catch(e){}
+    try { fs.focus(); } catch(e){}
   }, 80);
 
-  // ===== v7.3.3 光标守卫：防止中间输入时光标被重置到末尾 =====
-  // 根因：某些 Android WebView 在键盘弹起/resize 时会重设 textarea 焦点到末尾
-  // 方案：监听 selectionchange，记录真实光标位置；如果发现 value 变化但光标被推到末尾，恢复
-  let _lastCaret = fs.value.length;
-  const guardCaret = () => {
-    // 只有当 value 变了但 selectionStart 不等于"预期位置"时才干预
-    // 简单可靠：记录每次 input 后的光标，下次 blur/focus 抖动时恢复
-    _lastCaret = fs.selectionStart;
-  };
-  fs.addEventListener('input', guardCaret);
-  fs.addEventListener('blur', guardCaret);
-  // 监听 focus（键盘重新聚焦时 WebView 可能把光标推末尾）
-  fs.addEventListener('focus', () => {
-    // 只在 focus 后下一帧恢复，避免跟浏览器原生 focus 冲突
-    requestAnimationFrame(() => {
-      if (document.activeElement === fs && _lastCaret > 0 && _lastCaret <= fs.value.length) {
-        // 光标被推到末尾了？恢复到上次位置
-        if (fs.selectionStart === fs.value.length && _lastCaret !== fs.value.length) {
-          try { fs.setSelectionRange(_lastCaret, _lastCaret); } catch(e){}
-        }
-      }
-    });
-  });
 }
 function closeFullscreenDiary() {
   if (_diaryFsSource) {
@@ -3764,37 +3726,8 @@ function isTypingInInput() {
   return !!(el && TYPING_IDS.includes(el.id));
 }
 
-// v7.3.3：根治"打字时光标跳末尾"——拦截 textarea.value 的 setter
-// 当任何代码在输入框聚焦期间重设 value 时，自动保存并恢复光标位置
-(function installValueGuard() {
-  try {
-    const proto = HTMLTextAreaElement.prototype;
-    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (!desc || !desc.set) return;
-    const origSet = desc.set;
-    const origGet = desc.get;
-    Object.defineProperty(proto, 'value', {
-      get() { return origGet.call(this); },
-      set(v) {
-        // 只在输入框聚焦时才守卫（非聚焦时 value 变化无所谓光标）
-        const focused = document.activeElement === this;
-        let caret = null;
-        if (focused) {
-          caret = this.selectionStart;
-        }
-        origSet.call(this, v);
-        if (focused && caret !== null) {
-          // 恢复光标位置（限制在合法范围内）
-          const pos = Math.min(caret, v.length);
-          try { this.setSelectionRange(pos, pos); } catch(e){}
-        }
-      },
-      configurable: true,
-      enumerable: desc.enumerable,
-    });
-    console.log('✅ value setter 守卫已安装');
-  } catch(e) { console.warn('value guard install fail', e); }
-})();
+// v7.3.4：参考手机记事本——不做任何 JS 干预 textarea 行为
+// 之前的 value setter 守卫破坏了中文 IME 组合输入，已移除
 let toastTimer = null;
 function toast(msg) {
   const t = document.getElementById('toast');
