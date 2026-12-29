@@ -1230,7 +1230,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.6 · 绝对定位</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.7 · 键盘自适应</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -3661,9 +3661,24 @@ function openFullscreenDiary(sourceId) {
   document.body.style.overflow = 'hidden';
   document.body.style.overscrollBehavior = 'none';
 
-  // v7.3.6：彻底删除所有 height 调整和 visualViewport 监听
-  // 根因：任何 height 变化都会触发 flex 重算 → 打断中文 IME 组合 → 光标跑末尾
-  // 键盘弹起时输入框会被挡住，但用 scrollTop 自动滚到光标位置补偿
+  // v7.3.7：键盘弹起时自动滚到光标位置（只在 IME 组合结束后做，不打断输入）
+  // 解决"键盘挡住输入文字，以为光标跳了"的问题
+  let _composing = false;
+  fs.addEventListener('compositionstart', () => { _composing = true; });
+  fs.addEventListener('compositionend', () => {
+    _composing = false;
+    // 组合结束后，把光标滚到可见区域
+    requestAnimationFrame(() => {
+      try {
+        const lineHeight = parseFloat(getComputedStyle(fs).lineHeight) || 24;
+        const caretLine = fs.value.substring(0, fs.selectionStart).split('\n').length;
+        const cursorY = (caretLine - 1) * lineHeight;
+        // 滚到光标上方留 2 行空间
+        fs.scrollTop = Math.max(0, cursorY - lineHeight * 2);
+      } catch(e){}
+    });
+  });
+
   // 打开时只 focus 一次，光标位置让用户自己点
   setTimeout(() => {
     try { fs.focus(); } catch(e){}
