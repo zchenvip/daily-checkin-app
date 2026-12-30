@@ -939,19 +939,19 @@
           <span>✨ 幸福闪光点</span>
           <button class="expand-btn" onclick="openFullscreenDiary('diarySparkle')">⛶ 全屏</button>
         </div>
-        <textarea class="field" id="diarySparkle" rows="2" placeholder="今天哪个瞬间让你觉得幸福/值得记录？"></textarea>
+        <textarea class="field" id="diarySparkle" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text" rows="2" placeholder="今天哪个瞬间让你觉得幸福/值得记录？"></textarea>
 
         <div class="field-label">
           <span>📝 日常记录</span>
           <button class="expand-btn" onclick="openFullscreenDiary('diaryProblem')">⛶ 全屏</button>
         </div>
-        <textarea class="field" id="diaryProblem" rows="3" placeholder="今天发生了什么？简单记一下……"></textarea>
+        <textarea class="field" id="diaryProblem" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text" rows="3" placeholder="今天发生了什么？简单记一下……"></textarea>
 
         <div class="field-label">
           <span>🎯 当日有感</span>
           <button class="expand-btn" onclick="openFullscreenDiary('diaryContent')">⛶ 全屏</button>
         </div>
-        <textarea class="field" id="diaryContent" rows="5" placeholder="写点今天心里的话……"></textarea>
+        <textarea class="field" id="diaryContent" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text" rows="5" placeholder="写点今天心里的话……"></textarea>
 
         <!-- 当日照片 -->
         <div class="field-label">
@@ -969,7 +969,7 @@
           </div>
         </div>
         <div class="field-label" style="margin-top:8px;">📝 照片描述</div>
-        <textarea class="field" id="diaryPhotoCaption" rows="2" placeholder="这张照片想说点什么……"></textarea>
+        <textarea class="field" id="diaryPhotoCaption" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text" rows="2" placeholder="这张照片想说点什么……"></textarea>
       </div>
     </div>
 
@@ -1116,7 +1116,7 @@
       </div>
       <div class="zeng-wrap">
         <div class="zeng-title">✦ 曾国藩每日十二条 ✦</div>
-        <textarea class="zeng-text" id="zengText" rows="12"></textarea>
+        <textarea class="zeng-text" id="zengText" rows="12" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text"></textarea>
       </div>
     </div>
 
@@ -1124,7 +1124,7 @@
       <div class="card-header">
         <div class="card-title">💭 日常金句 / 座右铭</div>
       </div>
-      <textarea class="field" id="quotesText" rows="8"></textarea>
+      <textarea class="field" id="quotesText" rows="8" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text"></textarea>
     </div>
   </div>
 
@@ -1220,14 +1220,14 @@
     <button class="diary-close-btn" onclick="closeFullscreenDiary(); return false;">✓ 完成</button>
   </div>
   <div class="diary-fullscreen-body">
-    <textarea class="field" id="diaryFsText" placeholder="写点什么……"></textarea>
+    <textarea class="field" id="diaryFsText" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="text" placeholder="写点什么……"></textarea>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.4.0 · 移除backdrop-filter</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.4.1 · IME兼容属性</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
