@@ -508,7 +508,6 @@
     border-radius: 12px; font-family: inherit; font-size: 0.92em;
     line-height: 1.5; background: #151a24; resize: vertical;
     transition: all 0.2s; color: #e6e8eb;
-    backdrop-filter: blur(4px);
   }
   textarea.field::placeholder { color: #c99db0; }
   textarea.field:focus {
@@ -539,7 +538,6 @@
     height: 100vh;
     z-index: 300;
     background: linear-gradient(135deg, #1c2330 0%, #1c2330 50%, #1c2330 100%);
-    backdrop-filter: blur(12px);
     display: none;
     animation: fadeIn 0.2s ease;
     pointer-events: auto;
@@ -550,7 +548,6 @@
     position: relative;
     display: grid; grid-template-columns: auto 1fr auto; align-items: center;
     padding: 14px 20px; background: rgba(21,26,36,0.85);
-    backdrop-filter: blur(10px);
     border-bottom: 1px solid #1c2330;
     gap: 12px;
     z-index: 2;
@@ -1230,7 +1227,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.9 · IME行高修复</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.4.0 · 移除backdrop-filter</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
