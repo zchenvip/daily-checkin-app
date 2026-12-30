@@ -1230,7 +1230,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.7 · 键盘自适应</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.3.8 · 全局键盘自适应</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
@@ -3740,6 +3740,66 @@ function isTypingInInput() {
   const el = document.activeElement;
   return !!(el && TYPING_IDS.includes(el.id));
 }
+
+// v7.3.8：全局输入框键盘自适应——解决"键盘弹起时输入文字被挡住，以为光标跳了"
+// 原理：focus 时把输入框滚到屏幕中间；compositionend（选词完成）后滚到光标行
+// 不碰布局、不碰 value，只调滚动位置，不打断 IME 组合
+(function installInputScrollAdaptive() {
+  function scrollToCaret(el) {
+    try {
+      // 算出光标在第几行
+      const textBeforeCaret = el.value.substring(0, el.selectionStart);
+      const lines = textBeforeCaret.split('\n');
+      const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 24;
+      const caretLineIdx = lines.length - 1;
+      // 光标在 textarea 内的 Y 坐标
+      // 估算：每行 lineHeight，但 textarea 有 padding
+      const paddingTop = parseFloat(getComputedStyle(el).paddingTop) || 0;
+      const caretY = paddingTop + caretLineIdx * lineHeight;
+      
+      // 如果光标在可见区域外，滚动 textarea
+      const rect = el.getBoundingClientRect();
+      const visibleTop = rect.top;
+      const visibleBottom = rect.bottom;
+      const caretAbsoluteY = rect.top + caretY;
+      
+      // 键盘弹起时，可视区域底部 = visualViewport.height
+      const vvHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+      
+      // 如果光标在可视区域外，滚到中间
+      if (caretAbsoluteY < visibleTop || caretAbsoluteY > vvHeight - 100) {
+        // 滚 textarea 内部
+        el.scrollTop = Math.max(0, caretY - el.clientHeight / 2);
+      }
+      
+      // 滚页面，让输入框在键盘上方
+      if (window.visualViewport) {
+        const keyboardHeight = window.innerHeight - window.visualViewport.height;
+        if (keyboardHeight > 100) {
+          // 键盘弹起了，把输入框滚到键盘上方
+          const targetY = rect.top + window.scrollY - keyboardHeight - 50;
+          window.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
+        }
+      }
+    } catch(e) {}
+  }
+  
+  // 给所有 textarea 和 input 绑定
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type === 'text')) {
+      setTimeout(() => scrollToCaret(el), 300); // 等键盘弹起
+    }
+  }, true);
+  
+  // 选词完成后滚到光标
+  document.addEventListener('compositionend', (e) => {
+    const el = e.target;
+    if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type === 'text')) {
+      requestAnimationFrame(() => scrollToCaret(el));
+    }
+  }, true);
+})();
 
 // v7.3.4：参考手机记事本——不做任何 JS 干预 textarea 行为
 // 之前的 value setter 守卫破坏了中文 IME 组合输入，已移除
