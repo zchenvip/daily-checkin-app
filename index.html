@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>每日打卡 · Daily Check-in</title>
 <!-- docx.js for Word export -->
-<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.min.js"></script>
+<script src="./docx.umd.min.js"></script>
 <style>
   :root {
     /* 暗色主题 v1 — 低饱和深色调 */
@@ -507,7 +507,7 @@
     width: 100%; padding: 14px 16px; border: 1px solid #1c2330;
     border-radius: 12px; font-family: inherit; font-size: 0.92em;
     line-height: 1.5; background: #151a24; resize: vertical;
-    transition: all 0.2s; color: #e6e8eb;
+    transition: border-color 0.2s; color: #e6e8eb;
   }
   textarea.field::placeholder { color: #c99db0; }
   textarea.field:focus {
@@ -1227,7 +1227,7 @@
 <div class="toast" id="toast"></div>
 
 <!-- 版本徽标：右下角小字，用来确认浏览器跑的是不是最新版 -->
-<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.4.1 · IME兼容属性</div>
+<div id="verBadge" style="position:fixed; bottom:4px; right:8px; font-size:10px; color:rgba(139,148,158,0.6); z-index:5; pointer-events:none; user-select:none;">v7.5.0 · transition修复+本地docx</div>
 
 <!-- 照片灯箱：点预览图看大图，点任意处关闭 -->
 <div id="lightbox" style="display:none; position:fixed; inset:0; z-index:9999; background:rgba(20,5,15,0.92); align-items:center; justify-content:center; cursor:zoom-out; -webkit-tap-highlight-color:transparent;">
